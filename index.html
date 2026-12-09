@@ -1,0 +1,2722 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>LoreGraph - 創作支援 相関図メーカー</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* カスタムスクロールバー */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(156, 163, 175, 0.4);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(156, 163, 175, 0.7);
+    }
+
+    /* 横スクロールバー非表示（モバイルツールバー用） */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* ドットグリッド背景 */
+    .canvas-grid-dark {
+      background-size: 24px 24px;
+      background-image: radial-gradient(circle, rgba(255, 255, 255, 0.12) 1px, transparent 1px);
+    }
+    .canvas-grid-light {
+      background-size: 24px 24px;
+      background-image: radial-gradient(circle, rgba(15, 23, 42, 0.12) 1px, transparent 1px);
+    }
+
+    .no-select {
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    /* タッチ操作干渉防止 */
+    #canvasContainer {
+      touch-action: none;
+    }
+
+    .edge-hit-area {
+      cursor: pointer;
+      transition: stroke-opacity 0.15s ease;
+    }
+    .edge-hit-area:hover {
+      stroke-opacity: 0.25;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 h-dvh w-screen overflow-hidden flex flex-col font-sans transition-colors duration-200">
+
+  <!-- ==================== 全画面UI非表示時のフローティング復元ボタン ==================== -->
+  <div id="floatingRestoreUiBar" class="hidden fixed top-3 left-3 z-50 flex items-center gap-2">
+    <button onclick="toggleZenMode(false)" class="flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-semibold shadow-xl border border-indigo-400/40 transition">
+      <i data-lucide="eye" class="w-4 h-4"></i>
+      <span>UIを表示</span>
+    </button>
+    <button onclick="exportCleanFullPNG()" class="flex items-center gap-1.5 px-3 py-2.5 rounded-full bg-white/95 dark:bg-slate-900/95 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-medium shadow-lg border border-slate-200 dark:border-slate-700 transition">
+      <i data-lucide="image" class="w-3.5 h-3.5 text-emerald-500"></i>
+      <span>PNG保存</span>
+    </button>
+  </div>
+
+  <!-- ==================== トップヘッダー（モバイル・PCレスポンシブ） ==================== -->
+  <header id="topHeader" class="border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md z-30 shrink-0 transition-all duration-200">
+    <!-- 上段：ロゴ・タイトル・メインアクション -->
+    <div class="h-12 sm:h-14 px-2.5 sm:px-4 flex items-center justify-between gap-2">
+      <!-- 左：パネル開閉＆ロゴ＆タイトル -->
+      <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+        <button id="headerLeftToggleBtn" onclick="toggleLeftSidebar()" class="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition shrink-0" title="一覧パネル開閉">
+          <i data-lucide="list" class="w-4 h-4 text-slate-600 dark:text-slate-300"></i>
+        </button>
+
+        <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white shadow-sm shrink-0">
+          <i data-lucide="network" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
+        </div>
+
+        <input id="projectTitleInput" type="text" value="無題の相関図" 
+          class="bg-transparent font-bold text-xs sm:text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 rounded px-1.5 py-0.5 truncate max-w-[110px] sm:max-w-[200px]"
+          title="クリックしてタイトルを編集" />
+      </div>
+
+      <!-- 中央（PC表示時）：作成ツールバー -->
+      <div class="hidden md:flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700/80">
+        <button onclick="addNode('person')" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-700 hover:bg-indigo-50 dark:hover:bg-indigo-900/40 text-slate-700 dark:text-slate-100 shadow-sm transition">
+          <i data-lucide="user-plus" class="w-3.5 h-3.5 text-indigo-500"></i>
+          <span>人物追加</span>
+        </button>
+        <button onclick="addNode('org')" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-700 hover:bg-amber-50 dark:hover:bg-amber-900/40 text-slate-700 dark:text-slate-100 shadow-sm transition">
+          <i data-lucide="building-2" class="w-3.5 h-3.5 text-amber-500"></i>
+          <span>組織追加</span>
+        </button>
+        <button onclick="addGroup()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-900/40 text-slate-700 dark:text-slate-100 shadow-sm transition">
+          <i data-lucide="square-dashed-bottom" class="w-3.5 h-3.5 text-emerald-500"></i>
+          <span>グループ</span>
+        </button>
+        <div class="w-px h-4 bg-slate-300 dark:bg-slate-600 mx-0.5"></div>
+        <button id="connectModeBtnDesktop" onclick="toggleConnectMode()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 transition">
+          <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-rose-500"></i>
+          <span>関係線</span>
+        </button>
+      </div>
+
+      <!-- 右：おすすめPR・UI非表示・サンプル・保存・編集パネル・テーマ -->
+      <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+        <!-- おすすめ創作資料（PR） -->
+        <button onclick="openAffiliateModal()" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-medium border border-amber-300/80 dark:border-amber-700/70 bg-amber-50/80 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 active:scale-95 transition" title="おすすめ創作資料・アイテム (PR)">
+          <i data-lucide="book-open" class="w-3.5 h-3.5 text-amber-500"></i>
+          <span class="hidden xl:inline">おすすめ資料</span>
+          <span class="text-[9px] px-1 rounded bg-amber-200/80 dark:bg-amber-800/80 font-bold">PR</span>
+        </button>
+
+        <!-- UIを隠す -->
+        <button onclick="toggleZenMode(true)" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition" title="操作UIや広告を隠す">
+          <i data-lucide="eye-off" class="w-3.5 h-3.5 text-slate-500"></i>
+          <span class="hidden lg:inline">UIを隠す</span>
+        </button>
+
+        <!-- サンプルプリセット -->
+        <div class="relative">
+          <button onclick="togglePresetMenu()" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition" title="サンプル読込・白紙リセット">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-purple-500"></i>
+            <span class="hidden xl:inline">サンプル</span>
+          </button>
+          <div id="presetMenu" class="hidden absolute right-0 mt-2 w-60 rounded-2xl bg-white dark:bg-slate-800 shadow-xl border border-slate-200 dark:border-slate-700 py-1.5 z-50">
+            <div class="px-3 py-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">創作サンプルプリセット</div>
+            <button onclick="loadPreset('fantasy')" class="w-full text-left px-3 py-2.5 text-xs hover:bg-slate-100 dark:hover:bg-slate-700/70 flex items-start gap-2.5">
+              <span class="text-base">⚔️</span>
+              <div>
+                <div class="font-semibold text-slate-800 dark:text-slate-100">王道ファンタジー戦記</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400">王国・帝国・ギルドの対立と絆</div>
+              </div>
+            </button>
+            <button onclick="loadPreset('mystery')" class="w-full text-left px-3 py-2.5 text-xs hover:bg-slate-100 dark:hover:bg-slate-700/70 flex items-start gap-2.5">
+              <span class="text-base">🔍</span>
+              <div>
+                <div class="font-semibold text-slate-800 dark:text-slate-100">私立探偵と学園ミステリー</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400">生徒会・新聞部と秘密の恋心</div>
+              </div>
+            </button>
+            <div class="border-t border-slate-200 dark:border-slate-700 my-1"></div>
+            <button onclick="confirmClearCanvas()" class="w-full text-left px-3 py-2.5 text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-2">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              <span>白紙から新しく作る</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 保存・画像化メニュー -->
+        <div class="relative">
+          <button onclick="toggleExportMenu()" class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white shadow-sm transition">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">保存</span>
+          </button>
+          <div id="exportMenu" class="hidden absolute right-0 mt-2 w-64 rounded-2xl bg-white dark:bg-slate-800 shadow-xl border border-slate-200 dark:border-slate-700 py-1.5 z-50">
+            <button onclick="exportCleanFullPNG()" class="w-full text-left px-3.5 py-2.5 text-xs hover:bg-slate-100 dark:hover:bg-slate-700/70 flex items-start gap-2.5">
+              <i data-lucide="image" class="w-4 h-4 text-emerald-500 shrink-0 mt-0.5"></i>
+              <div>
+                <div class="font-semibold text-slate-800 dark:text-slate-100">全体を高画質PNG画像で保存</div>
+                <div class="text-[10px] text-slate-500 dark:text-slate-400">操作UI・広告なしのクリーンな全体図</div>
+              </div>
+            </button>
+            <div class="border-t border-slate-200 dark:border-slate-700 my-1"></div>
+            <button onclick="exportJSON()" class="w-full text-left px-3.5 py-2.5 text-xs hover:bg-slate-100 dark:hover:bg-slate-700/70 flex items-center gap-2.5">
+              <i data-lucide="file-json" class="w-4 h-4 text-indigo-500"></i>
+              <div>
+                <div class="font-medium">編集データ保存 (JSON)</div>
+                <div class="text-[10px] text-slate-400">後から再編集できる形式</div>
+              </div>
+            </button>
+            <label class="w-full text-left px-3.5 py-2.5 text-xs hover:bg-slate-100 dark:hover:bg-slate-700/70 flex items-center gap-2.5 cursor-pointer">
+              <i data-lucide="upload" class="w-4 h-4 text-amber-500"></i>
+              <div>
+                <div class="font-medium">JSONデータを読み込む</div>
+                <div class="text-[10px] text-slate-400">保存したファイルから復元</div>
+              </div>
+              <input type="file" accept=".json" onchange="importJSON(event)" class="hidden" />
+            </label>
+          </div>
+        </div>
+
+        <!-- ダークモード切替 -->
+        <button onclick="toggleTheme()" class="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition" title="テーマ切替">
+          <i id="themeIcon" data-lucide="sun" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
+        </button>
+
+        <!-- 右編集パネル開閉ボタン -->
+        <button id="headerRightToggleBtn" onclick="toggleRightPanel()" class="p-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 active:scale-95 transition" title="編集パネル開閉">
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- 下段（モバイル専用：タップしやすい作成アクションバー） -->
+    <div class="flex md:hidden items-center gap-1.5 px-2.5 py-1.5 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/90 dark:bg-slate-900/90 overflow-x-auto no-scrollbar">
+      <button onclick="addNode('person')" class="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm active:scale-95">
+        <i data-lucide="user-plus" class="w-3.5 h-3.5 text-indigo-500"></i>
+        <span>+ 人物</span>
+      </button>
+      <button onclick="addNode('org')" class="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm active:scale-95">
+        <i data-lucide="building-2" class="w-3.5 h-3.5 text-amber-500"></i>
+        <span>+ 組織</span>
+      </button>
+      <button onclick="addGroup()" class="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm active:scale-95">
+        <i data-lucide="square-dashed-bottom" class="w-3.5 h-3.5 text-emerald-500"></i>
+        <span>+ グループ</span>
+      </button>
+      <button id="connectModeBtnMobile" onclick="toggleConnectMode()" class="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm active:scale-95">
+        <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-rose-500"></i>
+        <span>関係線を引く</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== メインワークスペース ==================== -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- 左サイドバー：要素一覧（モバイルではオーバーレイドロワー） -->
+    <aside id="leftSidebar" class="hidden w-64 max-w-[80vw] border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex-col shrink-0 z-30 fixed md:static left-0 top-0 bottom-0 shadow-2xl md:shadow-none">
+      <div class="p-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center gap-1.5">
+        <div class="relative flex-1">
+          <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
+          <input id="sidebarSearch" type="text" placeholder="人物・組織を検索..." oninput="renderSidebarList()"
+            class="w-full bg-slate-100 dark:bg-slate-800 text-xs rounded-xl pl-8 pr-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <button onclick="toggleLeftSidebar(false)" class="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500" title="閉じる">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div id="sidebarList" class="flex-1 overflow-y-auto p-3 space-y-4">
+        <!-- JSで動的に描画 -->
+      </div>
+
+      <div class="p-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
+        <div class="font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+          <i data-lucide="smartphone" class="w-3 h-3 text-indigo-500"></i> タッチ・マウス操作ガイド
+        </div>
+        <p>• タップで選択＆編集パネル表示</p>
+        <p>• 2本指ピンチで拡大縮小・2本指移動</p>
+        <p>• 選択時に出る右端の青い点から矢印作成</p>
+      </div>
+    </aside>
+
+    <!-- 中央：インタラクティブキャンバス（Pointer Events＋マルチタッチ対応） -->
+    <main id="canvasContainer" class="flex-1 relative overflow-hidden bg-slate-100 dark:bg-slate-950 canvas-grid-dark no-select cursor-grab active:cursor-grabbing">
+      
+      <!-- 関係線作成モード中のバナー -->
+      <div id="connectModeBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 bg-rose-600 text-white px-3.5 py-2 rounded-full shadow-lg text-xs font-medium flex items-center gap-2 max-w-[92vw]">
+        <i data-lucide="git-commit-horizontal" class="w-4 h-4 shrink-0"></i>
+        <span id="connectModeText" class="truncate">起点となる人物・組織をタップしてください</span>
+        <button onclick="toggleConnectMode(false)" class="ml-1 bg-white/25 hover:bg-white/35 rounded-full px-2.5 py-0.5 text-[11px] shrink-0 font-bold">解除</button>
+      </div>
+
+      <!-- パン・ズームされるワールドコンテナ -->
+      <div id="canvasWorld" class="absolute top-0 left-0 origin-top-left pointer-events-none" style="width: 5000px; height: 5000px; transform: translate(0px, 0px) scale(1);">
+        
+        <!-- レイヤー1：グループ（背景コンテナ） -->
+        <div id="groupsLayer" class="absolute inset-0 pointer-events-none"></div>
+
+        <!-- レイヤー2：矢印（SVG） -->
+        <svg id="edgesLayer" class="absolute inset-0 w-full h-full overflow-visible pointer-events-none">
+          <defs id="svgDefs"></defs>
+          <g id="edgesGroup" class="pointer-events-auto"></g>
+          <path id="tempEdgeLine" d="" fill="none" stroke="#6366f1" stroke-width="3" stroke-dasharray="6,4" class="hidden pointer-events-none" />
+        </svg>
+
+        <!-- レイヤー3：矢印のテキストラベル -->
+        <div id="edgeLabelsLayer" class="absolute inset-0 pointer-events-none"></div>
+
+        <!-- レイヤー4：人物・組織ノード -->
+        <div id="nodesLayer" class="absolute inset-0 pointer-events-none"></div>
+      </div>
+
+      <!-- 左下：凡例 -->
+      <div id="canvasLegend" class="absolute bottom-3 left-3 z-20 hidden lg:flex items-center gap-3 px-3 py-1.5 rounded-xl bg-white/90 dark:bg-slate-900/90 backdrop-blur border border-slate-200 dark:border-slate-800 shadow-sm text-[11px] pointer-events-none">
+        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>敵対・恋愛</span>
+        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>信頼・仲間</span>
+        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>血縁・師弟</span>
+        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>利害・取引</span>
+      </div>
+
+      <!-- 右下：ズーム＆表示コントロール -->
+      <div id="canvasZoomControls" class="absolute bottom-3 right-3 z-20 flex items-center gap-1 bg-white/95 dark:bg-slate-900/95 backdrop-blur p-1.5 rounded-2xl shadow-lg border border-slate-200 dark:border-slate-800">
+        <button onclick="zoomCanvas(-0.15)" class="p-2 sm:p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition" title="縮小">
+          <i data-lucide="zoom-out" class="w-4 h-4"></i>
+        </button>
+        <span id="zoomLevelText" class="text-xs font-mono w-11 text-center font-medium">100%</span>
+        <button onclick="zoomCanvas(0.15)" class="p-2 sm:p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition" title="拡大">
+          <i data-lucide="zoom-in" class="w-4 h-4"></i>
+        </button>
+        <div class="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5"></div>
+        <button onclick="fitCanvasToView()" class="p-2 sm:p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition" title="全体を表示">
+          <i data-lucide="maximize-2" class="w-4 h-4"></i>
+        </button>
+        <button id="gridToggleBtn" onclick="toggleGrid()" class="p-2 sm:p-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 active:scale-95 transition" title="グリッド表示切替">
+          <i data-lucide="grid" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </main>
+
+    <!-- 右サイドバー：プロパティ編集パネル（モバイルではオーバーレイドロワー） -->
+    <aside id="rightPanel" class="w-80 max-w-[88vw] border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col shrink-0 z-30 transition-all duration-200 fixed md:static right-0 top-0 bottom-0 shadow-2xl md:shadow-none">
+      <div id="propertyEditorContent" class="flex-1 overflow-y-auto p-4">
+        <!-- 選択状態に応じてJSで描画 -->
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- ==================== 下部アフィリエイト広告スペース（操作領域と分離・折りたたみ可能） ==================== -->
+  <footer id="bottomAdContainer" class="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 sm:px-3 py-1.5 sm:py-2 z-20 shrink-0 transition-all duration-200">
+    <div class="max-w-5xl mx-auto flex items-center justify-between gap-2 sm:gap-3">
+      <div class="flex-1 flex items-center justify-center min-h-[48px] sm:min-h-[60px] rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-950/60 px-2.5 py-1 relative overflow-hidden">
+        <span class="absolute top-1 left-1.5 text-[9px] font-bold tracking-wider uppercase px-1.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+          PR / 広告
+        </span>
+
+        <!-- ▼▼▼ ここにもしもアフィリエイト・A8.net等の横長バナーコードを貼り付け ▼▼▼ -->
+        <div id="affiliateBottomBannerSlot" class="w-full flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-4 text-center sm:text-left pl-11 sm:pl-12">
+          <div class="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 line-clamp-1">
+            <span class="font-semibold text-indigo-600 dark:text-indigo-400">【創作支援】</span>
+            キャラクター設定・プロット構成に役立つ資料集や執筆ツールをチェック
+          </div>
+          <button onclick="openAffiliateModal()" class="shrink-0 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-[11px] font-semibold shadow-sm transition">
+            おすすめ創作アイテムを見る →
+          </button>
+        </div>
+        <!-- ▲▲▲ ASP広告タグ貼り付け枠ここまで ▲▲▲ -->
+      </div>
+
+      <button onclick="toggleBottomAd(false)" class="p-2 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0" title="広告バーを閉じる">
+        <i data-lucide="chevron-down" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </footer>
+
+  <!-- 広告バーが閉じている時の小さな復元タブ -->
+  <button id="reopenAdTab" onclick="toggleBottomAd(true)" class="hidden fixed bottom-0 left-1/2 -translate-x-1/2 z-20 px-3 py-0.5 rounded-t-lg bg-slate-200/90 dark:bg-slate-800/90 text-[10px] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white border border-b-0 border-slate-300 dark:border-slate-700">
+    PR / おすすめ資料を表示
+  </button>
+
+  <!-- ==================== おすすめ創作資料・アイテム（アフィリエイト紹介モーダル） ==================== -->
+  <div id="affiliateModal" class="hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-3xl w-full max-h-[88dvh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h2 class="font-bold text-sm sm:text-base">創作に役立つおすすめ資料・アイテム紹介</h2>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">キャラクター造形・物語構成・イラスト制作の効率化に</p>
+          </div>
+        </div>
+        <button onclick="closeAffiliateModal()" class="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-4 sm:p-5 overflow-y-auto space-y-4">
+        <!-- ステマ規制・Amazonアソシエイト必須PR表記 -->
+        <div role="note" class="p-3 rounded-2xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50 text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
+          <span class="font-bold text-amber-800 dark:text-amber-300">【PR・広告表記】</span>
+          当ページの紹介枠にはアフィリエイトプログラム（広告）が含まれています。また、当サイトはAmazonアソシエイト・プログラムの参加者であり、適格販売により収入を得ています。
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <!-- スロット1：設定資料・書籍 -->
+          <article class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 p-4 flex flex-col justify-between">
+            <div>
+              <span class="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 mb-2">
+                📚 書籍・設定資料
+              </span>
+              <h3 class="font-bold text-sm mb-1.5">キャラクター造形・関係性デザイン事典</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-4">
+                登場人物の動機・性格の対比・組織の力関係を深く掘り下げたい小説家・漫画家向けの定番リファレンス枠です。
+              </p>
+            </div>
+            <!-- ▼ もしもアフィリエイトのリンクタグ貼り付け枠1 ▼ -->
+            <div class="affiliate-card-slot">
+              <a href="#YOUR_AFFILIATE_LINK_1" target="_blank" rel="nofollow noopener"
+                class="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition">
+                <span>詳細・レビューを見る (PR)</span>
+                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+              </a>
+            </div>
+          </article>
+
+          <!-- スロット2：作画・執筆デジタルツール -->
+          <article class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 p-4 flex flex-col justify-between">
+            <div>
+              <span class="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 mb-2">
+                🎨 制作ソフト・サービス
+              </span>
+              <h3 class="font-bold text-sm mb-1.5">イラスト・マンガ制作定番ソフト＆講座</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-4">
+                相関図で作ったキャラクターを実際に描き起こしたい方向けのペイントソフトやオンライン講座の紹介枠です。
+              </p>
+            </div>
+            <!-- ▼ もしもアフィリエイトのリンクタグ貼り付け枠2 ▼ -->
+            <div class="affiliate-card-slot">
+              <a href="#YOUR_AFFILIATE_LINK_2" target="_blank" rel="nofollow noopener"
+                class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition">
+                <span>公式サイトをチェック (PR)</span>
+                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+              </a>
+            </div>
+          </article>
+
+          <!-- スロット3：作業環境ガジェット -->
+          <article class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 p-4 flex flex-col justify-between">
+            <div>
+              <span class="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300 mb-2">
+                ⌨️ 執筆・作画ガジェット
+              </span>
+              <h3 class="font-bold text-sm mb-1.5">左手デバイス・長時間執筆向けキーボード</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-4">
+                ショートカット登録で作業スピードを劇的に高める左手デバイスや、疲れにくい入力機器の紹介枠です。
+              </p>
+            </div>
+            <!-- ▼ もしもアフィリエイトのリンクタグ貼り付け枠3 ▼ -->
+            <div class="affiliate-card-slot">
+              <a href="#YOUR_AFFILIATE_LINK_3" target="_blank" rel="nofollow noopener"
+                class="w-full py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition">
+                <span>アイテム一覧を見る (PR)</span>
+                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+              </a>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between text-[11px] text-slate-500">
+        <span>※ 外部リンクは新しいタブで開きます</span>
+        <button onclick="closeAffiliateModal()" class="px-4 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- トースト通知用コンテナ -->
+  <div id="toastContainer" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none w-max max-w-[92vw]"></div>
+
+  <!-- カスタム確認モーダル -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-sm w-full p-5 shadow-2xl">
+      <h3 id="confirmModalTitle" class="font-bold text-base mb-2">確認</h3>
+      <p id="confirmModalMessage" class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed mb-5"></p>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeConfirmModal()" class="px-3.5 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">キャンセル</button>
+        <button id="confirmModalActionBtn" class="px-3.5 py-2 rounded-xl text-xs font-medium bg-rose-600 hover:bg-rose-700 text-white">実行する</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. アプリケーション状態管理 (State)
+    // =========================================================================
+    const STORAGE_KEY = 'loregraph_project_v3';
+
+    const EDGE_COLOR_PRESETS = [
+      { name: '敵対・恋愛 (赤)', hex: '#ef4444' },
+      { name: '信頼・仲間 (青)', hex: '#3b82f6' },
+      { name: '血縁・師弟 (緑)', hex: '#10b981' },
+      { name: '利害・取引 (黄)', hex: '#f59e0b' },
+      { name: '秘密・因縁 (紫)', hex: '#a855f7' },
+      { name: 'その他・中立 (灰)', hex: '#64748b' },
+    ];
+
+    const THEME_COLORS = [
+      '#6366f1', '#ec4899', '#ef4444', '#f97316',
+      '#eab308', '#10b981', '#06b6d4', '#3b82f6',
+      '#8b5cf6', '#64748b'
+    ];
+
+    const EMOJI_PRESETS = [
+      '🧑', '👩', '👨', '👑', '⚔️', '🛡️', '🪄', '🏹',
+      '🕵️', '🎓', '🏰', '🏛️', '🏢', '🏴‍☠️', '🐉', '🦊',
+      '🌹', '💀', '📜', '💎'
+    ];
+
+    let state = {
+      title: '王道ファンタジー戦記',
+      nodes: [],
+      edges: [],
+      groups: [],
+      viewport: { x: 40, y: 40, scale: 1 },
+      showGrid: true,
+      darkMode: true
+    };
+
+    let uiState = {
+      selectedType: null,
+      selectedId: null,
+      connectMode: false,
+      connectSourceId: null,
+      zenMode: false,
+      rightPanelOpen: true,
+      leftSidebarOpen: false,
+      bottomAdOpen: true,
+
+      // Pointer & マルチタッチ管理
+      activePointers: new Map(),
+      isPinching: false,
+      pinchStartDist: 0,
+      pinchStartScale: 1,
+      pinchStartMid: { x: 0, y: 0 },
+      pinchStartViewport: { x: 0, y: 0 },
+
+      isDraggingCanvas: false,
+      dragStartClient: { x: 0, y: 0 },
+      dragStartViewport: { x: 0, y: 0 },
+      pointerMoved: false,
+
+      draggingNodeId: null,
+      draggingGroupId: null,
+      groupChildNodeIds: [],
+      resizingGroupId: null,
+      dragOffset: { x: 0, y: 0 },
+      drawingEdgeFromId: null
+    };
+
+    // =========================================================================
+    // 2. サンプルプリセットデータ
+    // =========================================================================
+    const PRESETS = {
+      fantasy: {
+        title: '王道ファンタジー戦記：聖剣と黒き帝国',
+        viewport: { x: 30, y: 30, scale: 0.9 },
+        groups: [
+          {
+            id: 'grp_1',
+            title: 'アルカディア王国・王宮騎士団',
+            x: 60,
+            y: 60,
+            width: 440,
+            height: 360,
+            color: '#3b82f6',
+            memo: '聖剣を守護する歴史ある王国。現在は帝国の侵攻に備えている。'
+          },
+          {
+            id: 'grp_2',
+            title: 'ゼノビア黒鉄帝国',
+            x: 620,
+            y: 60,
+            width: 430,
+            height: 360,
+            color: '#ef4444',
+            memo: '魔導兵器を擁する軍事大国。古代遺跡の封印を狙う。'
+          },
+          {
+            id: 'grp_3',
+            title: '冒険者ギルド《銀の翼》',
+            x: 330,
+            y: 470,
+            width: 460,
+            height: 220,
+            color: '#10b981',
+            memo: '国境を越えて活動する中立の自由組織。'
+          }
+        ],
+        nodes: [
+          {
+            id: 'node_1',
+            type: 'person',
+            name: 'レオン・ハート',
+            subtitle: '若き聖騎士 / 主人公',
+            icon: '⚔️',
+            imageUrl: '',
+            color: '#3b82f6',
+            x: 100,
+            y: 125,
+            memo: '正義感が強い青年。行方不明の父が残した剣を携える。'
+          },
+          {
+            id: 'node_2',
+            type: 'person',
+            name: 'セレスティア王女',
+            subtitle: 'アルカディア第一王女',
+            icon: '👑',
+            imageUrl: '',
+            color: '#ec4899',
+            x: 300,
+            y: 245,
+            memo: '治癒魔法の使い手。民を守るため自ら前線へ赴く決意をする。'
+          },
+          {
+            id: 'node_3',
+            type: 'person',
+            name: 'ヴァイス将軍',
+            subtitle: '黒鉄帝国・第一軍団長',
+            icon: '🛡️',
+            imageUrl: '',
+            color: '#ef4444',
+            x: 660,
+            y: 125,
+            memo: '冷徹な戦術家だが、かつては王国の騎士だった過去を持つ。'
+          },
+          {
+            id: 'node_4',
+            type: 'org',
+            name: '帝国魔導研究院',
+            subtitle: '禁呪研究機関',
+            icon: '🏛️',
+            imageUrl: '',
+            color: '#8b5cf6',
+            x: 850,
+            y: 260,
+            memo: '古代の魔王復活を密かに画策している組織。'
+          },
+          {
+            id: 'node_5',
+            type: 'person',
+            name: 'ミレイユ',
+            subtitle: '情報屋 / ギルド副長',
+            icon: '🦊',
+            imageUrl: '',
+            color: '#10b981',
+            x: 470,
+            y: 535,
+            memo: '王国と帝国の双方に顔が利く謎多きエルフの女性。'
+          }
+        ],
+        edges: [
+          { id: 'edge_1', source: 'node_1', target: 'node_2', label: '忠誠と淡い恋心', color: '#ec4899', direction: 'forward', style: 'solid' },
+          { id: 'edge_2', source: 'node_2', target: 'node_1', label: '全幅の信頼', color: '#3b82f6', direction: 'forward', style: 'solid' },
+          { id: 'edge_3', source: 'node_1', target: 'node_3', label: '宿敵・父の仇？', color: '#ef4444', direction: 'both', style: 'solid' },
+          { id: 'edge_4', source: 'node_3', target: 'node_4', label: '警戒・不信感', color: '#f59e0b', direction: 'forward', style: 'dashed' },
+          { id: 'edge_5', source: 'node_5', target: 'node_1', label: '情報提供・協力', color: '#10b981', direction: 'both', style: 'solid' }
+        ]
+      },
+      mystery: {
+        title: '私立桜ヶ丘学園・放課後ミステリー',
+        viewport: { x: 40, y: 40, scale: 0.95 },
+        groups: [
+          { id: 'm_grp_1', title: '生徒会執行部', x: 80, y: 70, width: 420, height: 310, color: '#6366f1', memo: '学園の規律を司るエリート集団。' },
+          { id: 'm_grp_2', title: 'ミステリー研究会（非公認）', x: 590, y: 140, width: 410, height: 310, color: '#f59e0b', memo: '学園の七不思議を調査する同好会。' }
+        ],
+        nodes: [
+          { id: 'm_node_1', type: 'person', name: '神崎 蓮', subtitle: '生徒会長 / 3年A組', icon: '🎓', imageUrl: '', color: '#6366f1', x: 120, y: 140, memo: '完璧主義の生徒会長。' },
+          { id: 'm_node_2', type: 'person', name: '白石 栞', subtitle: '生徒会書記 / 2年B組', icon: '📜', imageUrl: '', color: '#06b6d4', x: 300, y: 240, memo: '実はミステリー研の内通者。' },
+          { id: 'm_node_3', type: 'person', name: '霧島 朔夜', subtitle: 'ミステリー研 部長 / 2年A組', icon: '🕵️', imageUrl: '', color: '#f59e0b', x: 630, y: 220, memo: '観察眼に優れた変人探偵。' },
+          { id: 'm_node_4', type: 'org', name: '学園理事会', subtitle: '背後の権力機構', icon: '🏢', imageUrl: '', color: '#64748b', x: 320, y: 460, memo: '10年前の失踪事件をもみ消した噂がある。' }
+        ],
+        edges: [
+          { id: 'm_edge_1', source: 'm_node_1', target: 'm_node_3', label: '幼馴染・ライバル', color: '#3b82f6', direction: 'both', style: 'solid' },
+          { id: 'm_edge_2', source: 'm_node_2', target: 'm_node_3', label: '極秘情報のリーク', color: '#10b981', direction: 'forward', style: 'dashed' },
+          { id: 'm_edge_3', source: 'm_node_4', target: 'm_node_1', label: '無言の圧力', color: '#ef4444', direction: 'forward', style: 'solid' }
+        ]
+      }
+    };
+
+    // =========================================================================
+    // 3. 初期化・永続化・ショートカット
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      loadFromStorage();
+      applyTheme();
+
+      const isMobile = window.innerWidth < 768;
+      uiState.rightPanelOpen = !isMobile;
+      uiState.leftSidebarOpen = window.innerWidth >= 1024;
+      syncPanelVisibility();
+
+      setupCanvasEvents();
+      renderAll();
+      if (isMobile) {
+        setTimeout(() => fitCanvasToView(), 80);
+      }
+      lucide.createIcons();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (e.key === 'h' || e.key === 'H') {
+        toggleZenMode(!uiState.zenMode);
+      } else if (e.key === 'Escape') {
+        if (uiState.connectMode) toggleConnectMode(false);
+        if (uiState.zenMode) toggleZenMode(false);
+        closeAffiliateModal();
+      }
+    });
+
+    function saveToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.warn('LocalStorage保存エラー:', e);
+        showToast('ブラウザの保存容量上限に近づいています。JSON保存を推奨します');
+      }
+    }
+
+    function loadFromStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state = { ...state, ...parsed };
+        } else {
+          state = { ...state, ...JSON.parse(JSON.stringify(PRESETS.fantasy)) };
+        }
+      } catch (e) {
+        console.warn('LocalStorage読み込みエラー:', e);
+      }
+      document.getElementById('projectTitleInput').value = state.title || '無題の相関図';
+    }
+
+    document.getElementById('projectTitleInput').addEventListener('input', (e) => {
+      state.title = e.target.value;
+      saveToStorage();
+    });
+
+    // =========================================================================
+    // 4. UIの表示/非表示・パネル制御
+    // =========================================================================
+    function toggleZenMode(enable) {
+      uiState.zenMode = typeof enable === 'boolean' ? enable : !uiState.zenMode;
+      const topHeader = document.getElementById('topHeader');
+      const leftSidebar = document.getElementById('leftSidebar');
+      const rightPanel = document.getElementById('rightPanel');
+      const bottomAd = document.getElementById('bottomAdContainer');
+      const reopenAdTab = document.getElementById('reopenAdTab');
+      const floatingBar = document.getElementById('floatingRestoreUiBar');
+
+      if (uiState.zenMode) {
+        topHeader.classList.add('hidden');
+        leftSidebar.classList.add('hidden');
+        rightPanel.classList.add('hidden');
+        bottomAd.classList.add('hidden');
+        reopenAdTab.classList.add('hidden');
+        floatingBar.classList.remove('hidden');
+        showToast('全画面キャンバスモード（左上のボタンでUI復元）');
+      } else {
+        topHeader.classList.remove('hidden');
+        floatingBar.classList.add('hidden');
+        if (uiState.bottomAdOpen) {
+          bottomAd.classList.remove('hidden');
+        } else {
+          reopenAdTab.classList.remove('hidden');
+        }
+        syncPanelVisibility();
+      }
+      lucide.createIcons();
+    }
+
+    function toggleRightPanel(open) {
+      uiState.rightPanelOpen = typeof open === 'boolean' ? open : !uiState.rightPanelOpen;
+      if (uiState.rightPanelOpen && window.innerWidth < 768) {
+        uiState.leftSidebarOpen = false;
+      }
+      syncPanelVisibility();
+    }
+
+    function toggleLeftSidebar(open) {
+      uiState.leftSidebarOpen = typeof open === 'boolean' ? open : !uiState.leftSidebarOpen;
+      if (uiState.leftSidebarOpen && window.innerWidth < 768) {
+        uiState.rightPanelOpen = false;
+      }
+      syncPanelVisibility();
+    }
+
+    function syncPanelVisibility() {
+      if (uiState.zenMode) return;
+      const rightPanel = document.getElementById('rightPanel');
+      const leftSidebar = document.getElementById('leftSidebar');
+
+      if (uiState.rightPanelOpen) {
+        rightPanel.classList.remove('hidden');
+        rightPanel.classList.add('flex');
+      } else {
+        rightPanel.classList.add('hidden');
+        rightPanel.classList.remove('flex');
+      }
+
+      if (uiState.leftSidebarOpen) {
+        leftSidebar.classList.remove('hidden');
+        leftSidebar.classList.add('flex');
+      } else {
+        leftSidebar.classList.add('hidden');
+        leftSidebar.classList.remove('flex');
+      }
+      lucide.createIcons();
+    }
+
+    function toggleBottomAd(open) {
+      uiState.bottomAdOpen = open;
+      const bottomAd = document.getElementById('bottomAdContainer');
+      const reopenTab = document.getElementById('reopenAdTab');
+      if (open) {
+        bottomAd.classList.remove('hidden');
+        reopenTab.classList.add('hidden');
+      } else {
+        bottomAd.classList.add('hidden');
+        reopenTab.classList.remove('hidden');
+      }
+    }
+
+    // =========================================================================
+    // 5. デバイスからの画像アップロード＆リサイズ圧縮処理
+    // =========================================================================
+    function handleDeviceImageUpload(event, nodeId) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      if (!file.type.startsWith('image/')) {
+        showToast('画像ファイル（PNG / JPG / WebP / GIF）を選択してください');
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const size = 256;
+          const offCanvas = document.createElement('canvas');
+          offCanvas.width = size;
+          offCanvas.height = size;
+          const ctx = offCanvas.getContext('2d');
+
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          const compressedDataUrl = offCanvas.toDataURL('image/png', 0.9);
+
+          updateNodeProp(nodeId, 'imageUrl', compressedDataUrl);
+          renderPropertyPanel();
+          lucide.createIcons();
+          showToast('デバイスの画像をアイコンに設定しました');
+        };
+        img.onerror = () => {
+          showToast('画像の読み込みに失敗しました');
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+      event.target.value = '';
+    }
+
+    // =========================================================================
+    // 6. クリーンな全体PNG画像出力（UI・広告なしの専用Canvasレンダラー）
+    // =========================================================================
+    async function exportCleanFullPNG() {
+      document.getElementById('exportMenu').classList.add('hidden');
+
+      if (state.nodes.length === 0 && state.groups.length === 0) {
+        showToast('画像化する人物・組織またはグループがありません');
+        return;
+      }
+
+      showToast('操作UI・広告なしの全体PNG画像を生成中...');
+
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+
+      state.groups.forEach(g => {
+        minX = Math.min(minX, g.x);
+        minY = Math.min(minY, g.y);
+        maxX = Math.max(maxX, g.x + g.width);
+        maxY = Math.max(maxY, g.y + g.height);
+      });
+
+      const nodeDims = {};
+      state.nodes.forEach(n => {
+        const dom = document.getElementById(`dom-${n.id}`);
+        const w = dom ? dom.offsetWidth : 192;
+        const h = dom ? dom.offsetHeight : 88;
+        nodeDims[n.id] = { w, h };
+
+        minX = Math.min(minX, n.x);
+        minY = Math.min(minY, n.y);
+        maxX = Math.max(maxX, n.x + w);
+        maxY = Math.max(maxY, n.y + h);
+      });
+
+      const padding = 80;
+      minX -= padding;
+      minY -= padding;
+      maxX += padding;
+      maxY += padding;
+
+      const totalW = Math.max(400, Math.round(maxX - minX));
+      const totalH = Math.max(300, Math.round(maxY - minY));
+      const dpr = 2;
+
+      const exportCanvas = document.createElement('canvas');
+      exportCanvas.width = totalW * dpr;
+      exportCanvas.height = totalH * dpr;
+      const ctx = exportCanvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      const isDark = state.darkMode;
+
+      ctx.fillStyle = isDark ? '#020617' : '#f8fafc';
+      ctx.fillRect(0, 0, totalW, totalH);
+
+      ctx.save();
+      ctx.translate(-minX, -minY);
+
+      state.groups.forEach(g => {
+        ctx.save();
+        ctx.fillStyle = hexToRgba(g.color, isDark ? 0.14 : 0.08);
+        drawRoundRect(ctx, g.x, g.y, g.width, g.height, 24);
+        ctx.fill();
+
+        ctx.strokeStyle = g.color;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        drawRoundRect(ctx, g.x, g.y, g.width, g.height, 24);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.save();
+        drawRoundRect(ctx, g.x, g.y, g.width, g.height, 24);
+        ctx.clip();
+        ctx.fillStyle = hexToRgba(g.color, isDark ? 0.28 : 0.18);
+        ctx.fillRect(g.x, g.y, g.width, 36);
+        ctx.restore();
+
+        ctx.fillStyle = g.color;
+        ctx.beginPath();
+        ctx.arc(g.x + 20, g.y + 18, 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = isDark ? '#f1f5f9' : '#1e293b';
+        ctx.font = 'bold 13px "Inter", "Noto Sans JP", sans-serif';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(g.title || '', g.x + 32, g.y + 18);
+        ctx.restore();
+      });
+
+      const pairCounts = {};
+      const pairIndices = {};
+      state.edges.forEach(edge => {
+        const key = [edge.source, edge.target].sort().join('__');
+        pairCounts[key] = (pairCounts[key] || 0) + 1;
+      });
+
+      const edgeLabelRenderQueue = [];
+
+      state.edges.forEach(edge => {
+        const sNode = state.nodes.find(n => n.id === edge.source);
+        const tNode = state.nodes.find(n => n.id === edge.target);
+        if (!sNode || !tNode) return;
+
+        const sw = nodeDims[sNode.id]?.w || 192;
+        const sh = nodeDims[sNode.id]?.h || 88;
+        const tw = nodeDims[tNode.id]?.w || 192;
+        const th = nodeDims[tNode.id]?.h || 88;
+
+        const scx = sNode.x + sw / 2;
+        const scy = sNode.y + sh / 2;
+        const tcx = tNode.x + tw / 2;
+        const tcy = tNode.y + th / 2;
+
+        const pairKey = [edge.source, edge.target].sort().join('__');
+        const totalInPair = pairCounts[pairKey];
+        const currentIndex = pairIndices[pairKey] || 0;
+        pairIndices[pairKey] = currentIndex + 1;
+
+        let curveOffset = 0;
+        if (totalInPair > 1) {
+          const step = 48;
+          const baseOffset = (currentIndex - (totalInPair - 1) / 2) * step;
+          curveOffset = edge.source < edge.target ? baseOffset : -baseOffset;
+          if (Math.abs(curveOffset) < 15) curveOffset = currentIndex % 2 === 0 ? 32 : -32;
+        }
+
+        const midX = (scx + tcx) / 2;
+        const midY = (scy + tcy) / 2;
+        const dx = tcx - scx;
+        const dy = tcy - scy;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+
+        const ctrlX = midX + nx * curveOffset;
+        const ctrlY = midY + ny * curveOffset;
+
+        const startPt = getRectIntersection(scx, scy, sw + 8, sh + 8, ctrlX, ctrlY);
+        const endPt = getRectIntersection(tcx, tcy, tw + 12, th + 12, ctrlX, ctrlY);
+
+        ctx.save();
+        ctx.strokeStyle = edge.color;
+        ctx.lineWidth = 2.4;
+        if (edge.style === 'dashed') ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(startPt.x, startPt.y);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, endPt.x, endPt.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (edge.direction === 'forward' || edge.direction === 'both') {
+          const angleEnd = Math.atan2(endPt.y - ctrlY, endPt.x - ctrlX);
+          drawArrowHead(ctx, endPt.x, endPt.y, angleEnd, edge.color);
+        }
+        if (edge.direction === 'both') {
+          const angleStart = Math.atan2(startPt.y - ctrlY, startPt.x - ctrlX);
+          drawArrowHead(ctx, startPt.x, startPt.y, angleStart, edge.color);
+        }
+        ctx.restore();
+
+        if (edge.label && edge.label.trim() !== '') {
+          const labelX = 0.25 * startPt.x + 0.5 * ctrlX + 0.25 * endPt.x;
+          const labelY = 0.25 * startPt.y + 0.5 * ctrlY + 0.25 * endPt.y;
+          edgeLabelRenderQueue.push({ x: labelX, y: labelY, text: edge.label, color: edge.color });
+        }
+      });
+
+      const loadedImages = {};
+      await Promise.all(state.nodes.map(n => {
+        if (!n.imageUrl) return Promise.resolve();
+        return new Promise(resolve => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => { loadedImages[n.id] = img; resolve(); };
+          img.onerror = () => resolve();
+          img.src = n.imageUrl;
+        });
+      }));
+
+      state.nodes.forEach(n => {
+        const w = nodeDims[n.id]?.w || 192;
+        const h = nodeDims[n.id]?.h || 88;
+        const isOrg = n.type === 'org';
+        const radius = isOrg ? 12 : 16;
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.22)';
+        ctx.shadowBlur = 12;
+        ctx.shadowOffsetY = 4;
+        ctx.fillStyle = isDark ? '#0f172a' : '#ffffff';
+        drawRoundRect(ctx, n.x, n.y, w, h, radius);
+        ctx.fill();
+
+        ctx.shadowColor = 'transparent';
+        ctx.strokeStyle = n.color;
+        ctx.lineWidth = 2;
+        drawRoundRect(ctx, n.x, n.y, w, h, radius);
+        ctx.stroke();
+
+        ctx.save();
+        drawRoundRect(ctx, n.x, n.y, w, h, radius);
+        ctx.clip();
+        ctx.fillStyle = n.color;
+        ctx.fillRect(n.x, n.y, w, 6);
+        ctx.restore();
+
+        const avatarX = n.x + 12;
+        const avatarY = n.y + 18;
+        const avatarSize = 44;
+
+        ctx.save();
+        if (isOrg) {
+          drawRoundRect(ctx, avatarX, avatarY, avatarSize, avatarSize, 8);
+        } else {
+          ctx.beginPath();
+          ctx.arc(avatarX + avatarSize / 2, avatarY + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
+        }
+        ctx.clip();
+
+        if (loadedImages[n.id]) {
+          ctx.drawImage(loadedImages[n.id], avatarX, avatarY, avatarSize, avatarSize);
+        } else {
+          ctx.fillStyle = hexToRgba(n.color, 0.2);
+          ctx.fillRect(avatarX, avatarY, avatarSize, avatarSize);
+          ctx.font = '22px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = isDark ? '#ffffff' : '#0f172a';
+          ctx.fillText(n.icon || (isOrg ? '🏛️' : '🧑'), avatarX + avatarSize / 2, avatarY + avatarSize / 2 + 1);
+        }
+        ctx.restore();
+
+        const textX = avatarX + avatarSize + 10;
+        ctx.fillStyle = isOrg ? (isDark ? '#451a03' : '#fef3c7') : (isDark ? '#1e1b4b' : '#e0e7ff');
+        drawRoundRect(ctx, textX, n.y + 16, 30, 14, 4);
+        ctx.fill();
+        ctx.fillStyle = isOrg ? (isDark ? '#fcd34d' : '#92400e') : (isDark ? '#a5b4fc' : '#3730a3');
+        ctx.font = 'bold 9px "Inter", "Noto Sans JP", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(isOrg ? '組織' : '人物', textX + 5, n.y + 23);
+
+        ctx.fillStyle = isDark ? '#ffffff' : '#0f172a';
+        ctx.font = 'bold 13px "Inter", "Noto Sans JP", sans-serif';
+        const maxTextW = w - (textX - n.x) - 10;
+        ctx.fillText(truncateTextToFit(ctx, n.name || '', maxTextW), textX, n.y + 42);
+
+        if (n.subtitle) {
+          ctx.fillStyle = isDark ? '#94a3b8' : '#64748b';
+          ctx.font = '11px "Inter", "Noto Sans JP", sans-serif';
+          ctx.fillText(truncateTextToFit(ctx, n.subtitle, maxTextW), textX, n.y + 58);
+        }
+
+        if (n.memo) {
+          ctx.strokeStyle = isDark ? '#1e293b' : '#f1f5f9';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(n.x + 12, n.y + 70);
+          ctx.lineTo(n.x + w - 12, n.y + 70);
+          ctx.stroke();
+
+          ctx.fillStyle = isDark ? '#94a3b8' : '#64748b';
+          ctx.font = '10px "Inter", "Noto Sans JP", sans-serif';
+          ctx.fillText(truncateTextToFit(ctx, n.memo, w - 24), n.x + 12, n.y + 82);
+        }
+
+        ctx.restore();
+      });
+
+      edgeLabelRenderQueue.forEach(lbl => {
+        ctx.save();
+        ctx.font = 'bold 11px "Inter", "Noto Sans JP", sans-serif';
+        const textW = ctx.measureText(lbl.text).width;
+        const pillW = textW + 24;
+        const pillH = 22;
+        const px = lbl.x - pillW / 2;
+        const py = lbl.y - pillH / 2;
+
+        ctx.shadowColor = 'rgba(0,0,0,0.15)';
+        ctx.shadowBlur = 6;
+        ctx.fillStyle = isDark ? '#0f172a' : '#ffffff';
+        drawRoundRect(ctx, px, py, pillW, pillH, 11);
+        ctx.fill();
+
+        ctx.shadowColor = 'transparent';
+        ctx.strokeStyle = lbl.color;
+        ctx.lineWidth = 1.5;
+        drawRoundRect(ctx, px, py, pillW, pillH, 11);
+        ctx.stroke();
+
+        ctx.fillStyle = lbl.color;
+        ctx.beginPath();
+        ctx.arc(px + 10, lbl.y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = isDark ? '#f1f5f9' : '#1e293b';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(lbl.text, px + 17, lbl.y + 0.5);
+        ctx.restore();
+      });
+
+      ctx.restore();
+
+      const link = document.createElement('a');
+      const safeTitle = (state.title || 'loregraph_diagram').replace(/[\\/:*?"<>|]/g, '_');
+      link.download = `${safeTitle}.png`;
+      link.href = exportCanvas.toDataURL('image/png');
+      link.click();
+
+      showToast('操作UI・広告なしの全体PNG画像を保存しました');
+    }
+
+    function drawRoundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    function drawArrowHead(ctx, x, y, angle, color) {
+      const headLen = 11;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-headLen, -headLen * 0.48);
+      ctx.lineTo(-headLen * 0.8, 0);
+      ctx.lineTo(-headLen, headLen * 0.48);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function truncateTextToFit(ctx, text, maxWidth) {
+      if (ctx.measureText(text).width <= maxWidth) return text;
+      let str = text;
+      while (str.length > 0 && ctx.measureText(str + '…').width > maxWidth) {
+        str = str.slice(0, -1);
+      }
+      return str + '…';
+    }
+
+    // =========================================================================
+    // 7. 画面上キャンバス描画関数群（Pointer Events 対応）
+    // =========================================================================
+    function renderAll() {
+      updateViewportTransform();
+      renderGroups();
+      renderNodes();
+      renderEdges();
+      renderSidebarList();
+      renderPropertyPanel();
+      lucide.createIcons();
+    }
+
+    function updateViewportTransform() {
+      const world = document.getElementById('canvasWorld');
+      world.style.transform = `translate(${state.viewport.x}px, ${state.viewport.y}px) scale(${state.viewport.scale})`;
+      document.getElementById('zoomLevelText').textContent = `${Math.round(state.viewport.scale * 100)}%`;
+    }
+
+    function renderGroups() {
+      const layer = document.getElementById('groupsLayer');
+      layer.innerHTML = '';
+
+      state.groups.forEach(group => {
+        const isSelected = uiState.selectedType === 'group' && uiState.selectedId === group.id;
+        const el = document.createElement('div');
+        el.id = `dom-${group.id}`;
+        el.style.left = `${group.x}px`;
+        el.style.top = `${group.y}px`;
+        el.style.width = `${group.width}px`;
+        el.style.height = `${group.height}px`;
+        el.style.borderColor = group.color;
+        el.style.backgroundColor = hexToRgba(group.color, state.darkMode ? 0.12 : 0.08);
+        el.style.touchAction = 'none';
+
+        el.className = `absolute rounded-3xl border-2 border-dashed pointer-events-auto transition-shadow ${
+          isSelected ? 'ring-4 ring-indigo-500/40 shadow-xl' : 'hover:shadow-md'
+        }`;
+
+        el.innerHTML = `
+          <div class="group-drag-handle px-4 py-2.5 flex items-center justify-between cursor-move rounded-t-3xl"
+               style="background-color: ${hexToRgba(group.color, state.darkMode ? 0.25 : 0.18)}">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-3 h-3 rounded-full shrink-0" style="background-color: ${group.color}"></span>
+              <span class="font-bold text-xs sm:text-sm truncate text-slate-800 dark:text-slate-100">${escapeHtml(group.title)}</span>
+            </div>
+            <span class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white/60 dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 shrink-0">
+              グループ
+            </span>
+          </div>
+          <div class="group-resize-handle absolute -bottom-1 -right-1 w-9 h-9 cursor-nwse-resize flex items-end justify-end p-2 opacity-80 hover:opacity-100" title="ドラッグしてサイズ変更">
+            <svg width="14" height="14" viewBox="0 0 10 10" fill="none">
+              <path d="M9 1L1 9M9 5L5 9" stroke="${group.color}" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </div>
+        `;
+
+        el.addEventListener('pointerdown', (e) => {
+          if (uiState.activePointers.size > 0) return;
+          e.stopPropagation();
+          uiState.pointerMoved = false;
+
+          if (e.target.closest('.group-resize-handle')) {
+            selectItem('group', group.id, false);
+            startResizeGroup(e, group);
+            return;
+          }
+          selectItem('group', group.id, false);
+          startDragGroup(e, group);
+        });
+
+        layer.appendChild(el);
+      });
+    }
+
+    function renderNodes() {
+      const layer = document.getElementById('nodesLayer');
+      layer.innerHTML = '';
+
+      state.nodes.forEach(node => {
+        const isSelected = uiState.selectedType === 'node' && uiState.selectedId === node.id;
+        const isConnectSource = uiState.connectMode && uiState.connectSourceId === node.id;
+        const isOrg = node.type === 'org';
+
+        const el = document.createElement('div');
+        el.id = `dom-${node.id}`;
+        el.style.left = `${node.x}px`;
+        el.style.top = `${node.y}px`;
+        el.style.borderColor = isSelected ? '#6366f1' : node.color;
+        el.style.touchAction = 'none';
+
+        el.className = `node-card absolute w-48 pointer-events-auto cursor-grab active:cursor-grabbing bg-white dark:bg-slate-900 border-2 shadow-lg transition-shadow group ${
+          isOrg ? 'rounded-xl' : 'rounded-2xl'
+        } ${isSelected ? 'ring-4 ring-indigo-500/35 z-20' : 'z-10 hover:shadow-xl'} ${
+          isConnectSource ? 'ring-4 ring-rose-500 animate-pulse' : ''
+        }`;
+
+        const avatarHtml = node.imageUrl
+          ? `<img src="${escapeHtml(node.imageUrl)}" alt="${escapeHtml(node.name)}" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" class="w-11 h-11 ${isOrg ? 'rounded-lg' : 'rounded-full'} object-cover border-2 shrink-0" style="border-color: ${node.color}" />
+             <div style="display:none; background-color: ${hexToRgba(node.color, 0.18)}; color: ${node.color}" class="w-11 h-11 ${isOrg ? 'rounded-lg' : 'rounded-full'} items-center justify-center text-xl shrink-0">${node.icon || (isOrg ? '🏛️' : '🧑')}</div>`
+          : `<div style="background-color: ${hexToRgba(node.color, 0.18)}; border-color: ${hexToRgba(node.color, 0.4)}" class="w-11 h-11 ${isOrg ? 'rounded-lg' : 'rounded-full'} border flex items-center justify-center text-xl shrink-0">${node.icon || (isOrg ? '🏛️' : '🧑')}</div>`;
+
+        el.innerHTML = `
+          <div class="h-1.5 w-full ${isOrg ? 'rounded-t-[10px]' : 'rounded-t-[14px]'}" style="background-color: ${node.color}"></div>
+          <div class="p-3 flex items-center gap-2.5">
+            ${avatarHtml}
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1">
+                <span class="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded ${
+                  isOrg 
+                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300' 
+                    : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300'
+                }">${isOrg ? '組織' : '人物'}</span>
+              </div>
+              <div class="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate mt-0.5">${escapeHtml(node.name)}</div>
+              <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(node.subtitle || '')}</div>
+            </div>
+          </div>
+          ${node.memo ? `<div class="px-3 pb-2.5 pt-0 text-[10px] text-slate-500 dark:text-slate-400 line-clamp-2 border-t border-slate-100 dark:border-slate-800/80 mt-0.5 pt-1.5">${escapeHtml(node.memo)}</div>` : ''}
+          <!-- モバイルでもタップ・ドラッグしやすい矢印コネクタハンドル（選択時は常時表示） -->
+          <div class="connect-handle ${isSelected ? 'opacity-100 scale-110' : 'opacity-0 group-hover:opacity-100'} transition-all absolute -right-3.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-indigo-600 hover:bg-indigo-500 active:scale-125 border-2 border-white dark:border-slate-900 shadow-md cursor-crosshair flex items-center justify-center" title="ドラッグして別のノードへ矢印を引く">
+            <div class="w-2 h-2 rounded-full bg-white"></div>
+          </div>
+        `;
+
+        el.addEventListener('pointerdown', (e) => {
+          if (uiState.activePointers.size > 0) return;
+          e.stopPropagation();
+          uiState.pointerMoved = false;
+
+          if (e.target.closest('.connect-handle')) {
+            startDrawingEdge(e, node.id);
+            return;
+          }
+          if (uiState.connectMode) {
+            handleConnectModeNodeClick(node.id);
+            return;
+          }
+          selectItem('node', node.id, false);
+          startDragNode(e, node);
+        });
+
+        layer.appendChild(el);
+      });
+    }
+
+    function renderEdges() {
+      const edgesGroup = document.getElementById('edgesGroup');
+      const labelsLayer = document.getElementById('edgeLabelsLayer');
+      const defs = document.getElementById('svgDefs');
+
+      edgesGroup.innerHTML = '';
+      labelsLayer.innerHTML = '';
+      defs.innerHTML = '';
+
+      const pairCounts = {};
+      const pairIndices = {};
+      state.edges.forEach(edge => {
+        const key = [edge.source, edge.target].sort().join('__');
+        pairCounts[key] = (pairCounts[key] || 0) + 1;
+      });
+
+      state.edges.forEach(edge => {
+        const sourceNode = state.nodes.find(n => n.id === edge.source);
+        const targetNode = state.nodes.find(n => n.id === edge.target);
+        if (!sourceNode || !targetNode) return;
+
+        const markerEndId = `arrow-end-${edge.id}`;
+        const markerStartId = `arrow-start-${edge.id}`;
+        defs.innerHTML += `
+          <marker id="${markerEndId}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="${edge.color}" />
+          </marker>
+          <marker id="${markerStartId}" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+            <path d="M 10 1.5 L 1 5 L 10 8.5 z" fill="${edge.color}" />
+          </marker>
+        `;
+
+        const sEl = document.getElementById(`dom-${sourceNode.id}`);
+        const tEl = document.getElementById(`dom-${targetNode.id}`);
+        const sw = sEl ? sEl.offsetWidth : 192;
+        const sh = sEl ? sEl.offsetHeight : 84;
+        const tw = tEl ? tEl.offsetWidth : 192;
+        const th = tEl ? tEl.offsetHeight : 84;
+
+        const scx = sourceNode.x + sw / 2;
+        const scy = sourceNode.y + sh / 2;
+        const tcx = targetNode.x + tw / 2;
+        const tcy = targetNode.y + th / 2;
+
+        const pairKey = [edge.source, edge.target].sort().join('__');
+        const totalInPair = pairCounts[pairKey];
+        const currentIndex = pairIndices[pairKey] || 0;
+        pairIndices[pairKey] = currentIndex + 1;
+
+        let curveOffset = 0;
+        if (totalInPair > 1) {
+          const step = 48;
+          const baseOffset = (currentIndex - (totalInPair - 1) / 2) * step;
+          curveOffset = edge.source < edge.target ? baseOffset : -baseOffset;
+          if (Math.abs(curveOffset) < 15) curveOffset = currentIndex % 2 === 0 ? 32 : -32;
+        }
+
+        const midX = (scx + tcx) / 2;
+        const midY = (scy + tcy) / 2;
+        const dx = tcx - scx;
+        const dy = tcy - scy;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+
+        const ctrlX = midX + nx * curveOffset;
+        const ctrlY = midY + ny * curveOffset;
+
+        const startPt = getRectIntersection(scx, scy, sw + 8, sh + 8, ctrlX, ctrlY);
+        const endPt = getRectIntersection(tcx, tcy, tw + 12, th + 12, ctrlX, ctrlY);
+
+        const pathData = `M ${startPt.x} ${startPt.y} Q ${ctrlX} ${ctrlY} ${endPt.x} ${endPt.y}`;
+        const labelX = 0.25 * startPt.x + 0.5 * ctrlX + 0.25 * endPt.x;
+        const labelY = 0.25 * startPt.y + 0.5 * ctrlY + 0.25 * endPt.y;
+
+        const isSelected = uiState.selectedType === 'edge' && uiState.selectedId === edge.id;
+        const dashArray = edge.style === 'dashed' ? '6, 5' : 'none';
+        const markerEndAttr = (edge.direction === 'forward' || edge.direction === 'both') ? `url(#${markerEndId})` : '';
+        const markerStartAttr = (edge.direction === 'both') ? `url(#${markerStartId})` : '';
+
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+
+        if (isSelected) {
+          const glowPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          glowPath.setAttribute('d', pathData);
+          glowPath.setAttribute('fill', 'none');
+          glowPath.setAttribute('stroke', '#6366f1');
+          glowPath.setAttribute('stroke-width', '8');
+          glowPath.setAttribute('stroke-opacity', '0.35');
+          glowPath.setAttribute('stroke-linecap', 'round');
+          g.appendChild(glowPath);
+        }
+
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', pathData);
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke', edge.color);
+        path.setAttribute('stroke-width', isSelected ? '3' : '2.2');
+        if (dashArray !== 'none') path.setAttribute('stroke-dasharray', dashArray);
+        if (markerEndAttr) path.setAttribute('marker-end', markerEndAttr);
+        if (markerStartAttr) path.setAttribute('marker-start', markerStartAttr);
+        g.appendChild(path);
+
+        // モバイル指タップでも反応しやすい太いヒット領域
+        const hitPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        hitPath.setAttribute('d', pathData);
+        hitPath.setAttribute('fill', 'none');
+        hitPath.setAttribute('stroke', edge.color);
+        hitPath.setAttribute('stroke-width', '28');
+        hitPath.setAttribute('stroke-opacity', '0');
+        hitPath.classList.add('edge-hit-area');
+        hitPath.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          selectItem('edge', edge.id, true);
+        });
+        g.appendChild(hitPath);
+
+        edgesGroup.appendChild(g);
+
+        const labelEl = document.createElement('div');
+        labelEl.style.left = `${labelX}px`;
+        labelEl.style.top = `${labelY}px`;
+        labelEl.style.borderColor = isSelected ? '#6366f1' : edge.color;
+        labelEl.style.touchAction = 'none';
+        labelEl.className = `edge-label-badge absolute -translate-x-1/2 -translate-y-1/2 pointer-events-auto cursor-pointer px-3 py-1 rounded-full text-[11px] font-semibold shadow-sm border bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm whitespace-nowrap transition-transform hover:scale-105 ${
+          isSelected ? 'ring-2 ring-indigo-500/50 z-30' : 'z-10'
+        }`;
+
+        if (edge.label && edge.label.trim() !== '') {
+          labelEl.innerHTML = `<span class="inline-block w-2 h-2 rounded-full mr-1.5" style="background-color: ${edge.color}"></span><span class="text-slate-800 dark:text-slate-100">${escapeHtml(edge.label)}</span>`;
+        } else {
+          labelEl.className = `edge-label-badge absolute -translate-x-1/2 -translate-y-1/2 pointer-events-auto cursor-pointer w-6 h-6 rounded-full border-2 bg-white dark:bg-slate-900 shadow-sm flex items-center justify-center hover:scale-125 transition-transform ${
+            isSelected ? 'ring-2 ring-indigo-500 z-30' : 'z-10'
+          }`;
+          labelEl.innerHTML = `<span class="w-2 h-2 rounded-full" style="background-color: ${edge.color}"></span>`;
+          labelEl.title = 'タップして矢印のテキストや色を編集';
+        }
+
+        labelEl.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          selectItem('edge', edge.id, true);
+        });
+
+        labelsLayer.appendChild(labelEl);
+      });
+    }
+
+    function getRectIntersection(cx, cy, w, h, tx, ty) {
+      const dx = tx - cx;
+      const dy = ty - cy;
+      if (dx === 0 && dy === 0) return { x: cx, y: cy };
+      const halfW = w / 2;
+      const halfH = h / 2;
+      const scaleX = dx !== 0 ? halfW / Math.abs(dx) : Infinity;
+      const scaleY = dy !== 0 ? halfH / Math.abs(dy) : Infinity;
+      const scale = Math.min(scaleX, scaleY);
+      return { x: cx + dx * scale, y: cy + dy * scale };
+    }
+
+    // =========================================================================
+    // 8. 左サイドバー一覧＆右プロパティ編集パネルの描画
+    // =========================================================================
+    function renderSidebarList() {
+      const container = document.getElementById('sidebarList');
+      const query = (document.getElementById('sidebarSearch')?.value || '').toLowerCase();
+
+      const filteredGroups = state.groups.filter(g => g.title.toLowerCase().includes(query));
+      const filteredPersons = state.nodes.filter(n => n.type === 'person' && (n.name.toLowerCase().includes(query) || (n.subtitle || '').toLowerCase().includes(query)));
+      const filteredOrgs = state.nodes.filter(n => n.type === 'org' && (n.name.toLowerCase().includes(query) || (n.subtitle || '').toLowerCase().includes(query)));
+
+      let html = `
+        <div>
+          <div class="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 px-1">
+            <span>グループ (${filteredGroups.length})</span>
+            <button onclick="addGroup()" class="text-indigo-500 hover:underline text-[10px]">+ 追加</button>
+          </div>
+          <div class="space-y-1">
+            ${filteredGroups.map(g => `
+              <button onclick="focusAndSelect('group', '${g.id}')" class="w-full text-left px-2.5 py-2 rounded-xl text-xs flex items-center gap-2 transition ${
+                uiState.selectedId === g.id ? 'bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-300 font-semibold' : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+              }">
+                <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background-color: ${g.color}"></span>
+                <span class="truncate">${escapeHtml(g.title)}</span>
+              </button>
+            `).join('') || '<div class="text-[11px] text-slate-400 px-2 py-1">なし</div>'}
+          </div>
+        </div>
+        <div>
+          <div class="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 px-1">
+            <span>登場人物 (${filteredPersons.length})</span>
+            <button onclick="addNode('person')" class="text-indigo-500 hover:underline text-[10px]">+ 追加</button>
+          </div>
+          <div class="space-y-1">
+            ${filteredPersons.map(n => `
+              <button onclick="focusAndSelect('node', '${n.id}')" class="w-full text-left px-2.5 py-2 rounded-xl text-xs flex items-center gap-2 transition ${
+                uiState.selectedId === n.id ? 'bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-300 font-semibold' : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+              }">
+                <span class="text-sm shrink-0">${n.icon || '🧑'}</span>
+                <div class="min-w-0 flex-1">
+                  <div class="truncate">${escapeHtml(n.name)}</div>
+                  ${n.subtitle ? `<div class="text-[10px] text-slate-400 truncate">${escapeHtml(n.subtitle)}</div>` : ''}
+                </div>
+              </button>
+            `).join('') || '<div class="text-[11px] text-slate-400 px-2 py-1">なし</div>'}
+          </div>
+        </div>
+        <div>
+          <div class="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 px-1">
+            <span>組織・勢力 (${filteredOrgs.length})</span>
+            <button onclick="addNode('org')" class="text-indigo-500 hover:underline text-[10px]">+ 追加</button>
+          </div>
+          <div class="space-y-1">
+            ${filteredOrgs.map(n => `
+              <button onclick="focusAndSelect('node', '${n.id}')" class="w-full text-left px-2.5 py-2 rounded-xl text-xs flex items-center gap-2 transition ${
+                uiState.selectedId === n.id ? 'bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-300 font-semibold' : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+              }">
+                <span class="text-sm shrink-0">${n.icon || '🏛️'}</span>
+                <div class="min-w-0 flex-1">
+                  <div class="truncate">${escapeHtml(n.name)}</div>
+                  ${n.subtitle ? `<div class="text-[10px] text-slate-400 truncate">${escapeHtml(n.subtitle)}</div>` : ''}
+                </div>
+              </button>
+            `).join('') || '<div class="text-[11px] text-slate-400 px-2 py-1">なし</div>'}
+          </div>
+        </div>
+      `;
+      container.innerHTML = html;
+    }
+
+    function renderPropertyPanel() {
+      const container = document.getElementById('propertyEditorContent');
+
+      if (!uiState.selectedType || !uiState.selectedId) {
+        container.innerHTML = `
+          <div class="h-full flex flex-col">
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2.5 mb-4">
+              <span class="text-xs font-bold text-slate-500 dark:text-slate-400">編集インスペクター</span>
+              <button onclick="toggleRightPanel(false)" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 flex items-center gap-1 text-[11px]" title="パネルを閉じる">
+                <span>閉じる</span>
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <div class="flex-1 flex flex-col items-center justify-center text-center p-3 text-slate-400">
+              <div class="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mb-3">
+                <i data-lucide="hand" class="w-6 h-6 text-slate-400"></i>
+              </div>
+              <p class="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">要素が選択されていません</p>
+              <p class="text-[11px] leading-relaxed">キャンバス上の人物・組織・矢印・グループをタップするとここで編集できます。</p>
+              
+              <div class="mt-5 w-full space-y-2 text-left bg-slate-50 dark:bg-slate-800/50 p-3 rounded-2xl border border-slate-200/70 dark:border-slate-800">
+                <div class="text-[11px] font-bold text-slate-600 dark:text-slate-300">クイック追加</div>
+                <button onclick="addNode('person')" class="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 border border-slate-200 dark:border-slate-700 text-xs font-medium flex items-center gap-2 transition">
+                  <i data-lucide="user-plus" class="w-3.5 h-3.5 text-indigo-500"></i> 新しい人物を追加
+                </button>
+                <button onclick="addNode('org')" class="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-amber-950/50 border border-slate-200 dark:border-slate-700 text-xs font-medium flex items-center gap-2 transition">
+                  <i data-lucide="building-2" class="w-3.5 h-3.5 text-amber-500"></i> 新しい組織を追加
+                </button>
+                <button onclick="addGroup()" class="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 border border-slate-200 dark:border-slate-700 text-xs font-medium flex items-center gap-2 transition">
+                  <i data-lucide="square-dashed-bottom" class="w-3.5 h-3.5 text-emerald-500"></i> グループ枠を追加
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      // 1. ノード編集
+      if (uiState.selectedType === 'node') {
+        const node = state.nodes.find(n => n.id === uiState.selectedId);
+        if (!node) return;
+        const relatedEdges = state.edges.filter(e => e.source === node.id || e.target === node.id);
+
+        container.innerHTML = `
+          <div class="space-y-4 pb-6">
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div class="flex items-center gap-2">
+                <span class="text-lg">${node.icon || '🧑'}</span>
+                <h2 class="font-bold text-sm">${node.type === 'org' ? '組織の編集' : '人物の編集'}</h2>
+              </div>
+              <button onclick="toggleRightPanel(false)" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 flex items-center gap-1 text-[11px]" title="閉じる">
+                <span>閉じる</span>
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">種別</label>
+              <div class="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                <button onclick="updateNodeProp('${node.id}', 'type', 'person')" class="py-2 rounded-lg text-xs font-medium transition ${node.type === 'person' ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-indigo-300' : 'text-slate-500'}">👤 人物</button>
+                <button onclick="updateNodeProp('${node.id}', 'type', 'org')" class="py-2 rounded-lg text-xs font-medium transition ${node.type === 'org' ? 'bg-white dark:bg-slate-700 shadow-sm text-amber-600 dark:text-amber-300' : 'text-slate-500'}">🏛️ 組織</button>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">名前</label>
+              <input type="text" value="${escapeHtml(node.name)}" oninput="updateNodeProp('${node.id}', 'name', this.value)"
+                class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">肩書き・属性・年齢など</label>
+              <input type="text" value="${escapeHtml(node.subtitle || '')}" placeholder="例：王宮騎士団長 / 17歳" oninput="updateNodeProp('${node.id}', 'subtitle', this.value)"
+                class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <div class="bg-slate-50 dark:bg-slate-800/60 p-3 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 space-y-2.5">
+              <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-300">アイコン画像・絵文字</label>
+              
+              <div class="flex items-center gap-2.5">
+                ${node.imageUrl 
+                  ? `<img src="${escapeHtml(node.imageUrl)}" class="w-12 h-12 rounded-xl object-cover border-2 shrink-0" style="border-color: ${node.color}" />`
+                  : `<div class="w-12 h-12 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-2xl shrink-0">${node.icon || (node.type === 'org' ? '🏛️' : '🧑')}</div>`
+                }
+                <div class="flex-1 space-y-1.5">
+                  <label class="w-full py-2 px-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition">
+                    <i data-lucide="image-plus" class="w-3.5 h-3.5"></i>
+                    <span>デバイスから画像を選択</span>
+                    <input type="file" accept="image/*" onchange="handleDeviceImageUpload(event, '${node.id}')" class="hidden" />
+                  </label>
+                  ${node.imageUrl ? `
+                    <button onclick="updateNodeProp('${node.id}', 'imageUrl', ''); renderPropertyPanel(); lucide.createIcons();" class="w-full py-1 px-2 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 text-[10px] font-medium hover:bg-rose-100 dark:hover:bg-rose-900/50 transition">
+                      画像を削除して絵文字に戻す
+                    </button>
+                  ` : `<div class="text-[10px] text-slate-400">JPG / PNG / WebP対応（自動最適化）</div>`}
+                </div>
+              </div>
+
+              <div>
+                <div class="text-[10px] text-slate-400 mb-1">絵文字アイコンから選ぶ</div>
+                <div class="flex flex-wrap gap-1">
+                  ${EMOJI_PRESETS.map(em => `
+                    <button onclick="updateNodeProp('${node.id}', 'icon', '${em}')" class="w-7 h-7 rounded-lg text-sm flex items-center justify-center hover:bg-white dark:hover:bg-slate-700 border ${node.icon === em && !node.imageUrl ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950' : 'border-transparent'}">${em}</button>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">テーマカラー</label>
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${THEME_COLORS.map(c => `
+                  <button onclick="updateNodeProp('${node.id}', 'color', '${c}')" class="w-6 h-6 rounded-full border-2 transition-transform hover:scale-110 ${node.color === c ? 'border-slate-900 dark:border-white scale-110' : 'border-transparent'}" style="background-color: ${c}"></button>
+                `).join('')}
+                <input type="color" value="${node.color}" oninput="updateNodeProp('${node.id}', 'color', this.value)" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">設定メモ・性格・背景</label>
+              <textarea rows="3" oninput="updateNodeProp('${node.id}', 'memo', this.value)" placeholder="キャラクターの設定や秘密をメモ..."
+                class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">${escapeHtml(node.memo || '')}</textarea>
+            </div>
+
+            <div>
+              <button onclick="startConnectFromNode('${node.id}')" class="w-full py-2.5 px-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-600 dark:text-indigo-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i> この${node.type === 'org' ? '組織' : '人物'}から矢印を引く
+              </button>
+            </div>
+
+            ${relatedEdges.length > 0 ? `
+              <div class="pt-2 border-t border-slate-200 dark:border-slate-800">
+                <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">つながっている関係 (${relatedEdges.length})</div>
+                <div class="space-y-1">
+                  ${relatedEdges.map(re => {
+                    const otherId = re.source === node.id ? re.target : re.source;
+                    const otherNode = state.nodes.find(n => n.id === otherId);
+                    const dirSymbol = re.direction === 'both' ? '↔' : (re.source === node.id ? '→' : '←');
+                    return `
+                      <button onclick="selectItem('edge', '${re.id}', true)" class="w-full text-left px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] flex items-center justify-between">
+                        <span class="truncate"><span class="font-bold mr-1" style="color:${re.color}">${dirSymbol}</span> ${escapeHtml(otherNode ? otherNode.name : '不明')}</span>
+                        <span class="text-slate-400 truncate max-w-[90px]">${escapeHtml(re.label || '(ラベルなし)')}</span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            ` : ''}
+
+            <div class="pt-3 border-t border-slate-200 dark:border-slate-800">
+              <button onclick="deleteNode('${node.id}')" class="w-full py-2.5 px-3 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-medium flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> この${node.type === 'org' ? '組織' : '人物'}を削除
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      // 2. 矢印編集
+      if (uiState.selectedType === 'edge') {
+        const edge = state.edges.find(e => e.id === uiState.selectedId);
+        if (!edge) return;
+        const sourceNode = state.nodes.find(n => n.id === edge.source);
+        const targetNode = state.nodes.find(n => n.id === edge.target);
+
+        container.innerHTML = `
+          <div class="space-y-4 pb-6">
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div class="flex items-center gap-2">
+                <i data-lucide="arrow-up-right" class="w-4 h-4 text-rose-500"></i>
+                <h2 class="font-bold text-sm">関係線（矢印）の編集</h2>
+              </div>
+              <button onclick="toggleRightPanel(false)" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 flex items-center gap-1 text-[11px]" title="閉じる">
+                <span>閉じる</span>
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <div class="bg-slate-50 dark:bg-slate-800/70 p-3 rounded-2xl border border-slate-200/70 dark:border-slate-700/70 space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-semibold truncate max-w-[100px]">${escapeHtml(sourceNode?.name || '')}</span>
+                <span class="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-700 font-mono text-[11px]">
+                  ${edge.direction === 'forward' ? '→' : (edge.direction === 'both' ? '↔' : '—')}
+                </span>
+                <span class="font-semibold truncate max-w-[100px]">${escapeHtml(targetNode?.name || '')}</span>
+              </div>
+              <button onclick="reverseEdge('${edge.id}')" class="w-full py-2 rounded-xl bg-white dark:bg-slate-700 hover:bg-slate-100 dark:hover:bg-slate-600 text-[11px] font-medium flex items-center justify-center gap-1.5 shadow-sm transition">
+                <i data-lucide="arrow-left-right" class="w-3 h-3"></i> 矢印の向きを逆転する
+              </button>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">関係テキスト（矢印のラベル）</label>
+              <input id="edgeLabelInput" type="text" value="${escapeHtml(edge.label || '')}" placeholder="例：親友、ライバル、片思い、主従関係..." oninput="updateEdgeProp('${edge.id}', 'label', this.value)"
+                class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <div class="flex flex-wrap gap-1.5 mt-2">
+                ${['親友', 'ライバル', '片思い', '恋人', '宿敵', '主従関係', '師弟', '血縁', '利害一致', '秘密の協力'].map(tag => `
+                  <button onclick="updateEdgeProp('${edge.id}', 'label', '${tag}'); renderPropertyPanel(); lucide.createIcons();" class="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-slate-600 dark:text-slate-300 transition">${tag}</button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">矢印の色</label>
+              <div class="space-y-1.5 mb-2">
+                ${EDGE_COLOR_PRESETS.map(preset => `
+                  <button onclick="updateEdgeProp('${edge.id}', 'color', '${preset.hex}'); renderPropertyPanel(); lucide.createIcons();" class="w-full px-2.5 py-2 rounded-xl text-xs flex items-center justify-between border transition ${
+                    edge.color.toLowerCase() === preset.hex.toLowerCase()
+                      ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/50 font-semibold'
+                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                  }">
+                    <span class="flex items-center gap-2">
+                      <span class="w-3.5 h-3.5 rounded-full shadow-sm" style="background-color: ${preset.hex}"></span>
+                      <span>${preset.name}</span>
+                    </span>
+                    ${edge.color.toLowerCase() === preset.hex.toLowerCase() ? '<i data-lucide="check" class="w-3.5 h-3.5 text-indigo-500"></i>' : ''}
+                  </button>
+                `).join('')}
+              </div>
+              <div class="flex items-center justify-between px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                <span class="text-[11px] text-slate-500">自由なカラーピッカー</span>
+                <input type="color" value="${edge.color}" oninput="updateEdgeProp('${edge.id}', 'color', this.value)" class="w-7 h-6 rounded cursor-pointer bg-transparent border-0" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">矢印の向き</label>
+              <div class="grid grid-cols-3 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                <button onclick="updateEdgeProp('${edge.id}', 'direction', 'forward'); renderPropertyPanel(); lucide.createIcons();" class="py-2 rounded-lg text-xs font-medium transition ${edge.direction === 'forward' ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-indigo-300' : 'text-slate-500'}">片方向 →</button>
+                <button onclick="updateEdgeProp('${edge.id}', 'direction', 'both'); renderPropertyPanel(); lucide.createIcons();" class="py-2 rounded-lg text-xs font-medium transition ${edge.direction === 'both' ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-indigo-300' : 'text-slate-500'}">双方向 ↔</button>
+                <button onclick="updateEdgeProp('${edge.id}', 'direction', 'none'); renderPropertyPanel(); lucide.createIcons();" class="py-2 rounded-lg text-xs font-medium transition ${edge.direction === 'none' ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-indigo-300' : 'text-slate-500'}">線のみ —</button>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">線のスタイル</label>
+              <div class="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                <button onclick="updateEdgeProp('${edge.id}', 'style', 'solid'); renderPropertyPanel(); lucide.createIcons();" class="py-2 rounded-lg text-xs font-medium transition ${edge.style === 'solid' ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-indigo-300' : 'text-slate-500'}">実線 ━━</button>
+                <button onclick="updateEdgeProp('${edge.id}', 'style', 'dashed'); renderPropertyPanel(); lucide.createIcons();" class="py-2 rounded-lg text-xs font-medium transition ${edge.style === 'dashed' ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-indigo-300' : 'text-slate-500'}">破線 ╍╍</button>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-200 dark:border-slate-800">
+              <button onclick="deleteEdge('${edge.id}')" class="w-full py-2.5 px-3 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-medium flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> この関係線を削除
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      // 3. グループ編集
+      if (uiState.selectedType === 'group') {
+        const group = state.groups.find(g => g.id === uiState.selectedId);
+        if (!group) return;
+        const containedNodes = getNodesInsideGroup(group);
+
+        container.innerHTML = `
+          <div class="space-y-4 pb-6">
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div class="flex items-center gap-2">
+                <i data-lucide="square-dashed-bottom" class="w-4 h-4 text-emerald-500"></i>
+                <h2 class="font-bold text-sm">グループの編集</h2>
+              </div>
+              <button onclick="toggleRightPanel(false)" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 flex items-center gap-1 text-[11px]" title="閉じる">
+                <span>閉じる</span>
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">グループ名（勢力・家族・所属など）</label>
+              <input type="text" value="${escapeHtml(group.title)}" oninput="updateGroupProp('${group.id}', 'title', this.value)"
+                class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">枠・背景カラー</label>
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${THEME_COLORS.map(c => `
+                  <button onclick="updateGroupProp('${group.id}', 'color', '${c}'); renderPropertyPanel(); lucide.createIcons();" class="w-6 h-6 rounded-full border-2 transition-transform hover:scale-110 ${group.color === c ? 'border-slate-900 dark:border-white scale-110' : 'border-transparent'}" style="background-color: ${c}"></button>
+                `).join('')}
+                <input type="color" value="${group.color}" oninput="updateGroupProp('${group.id}', 'color', this.value)" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">グループ設定メモ</label>
+              <textarea rows="3" oninput="updateGroupProp('${group.id}', 'memo', this.value)" placeholder="組織の目的や拠点などの設定..."
+                class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">${escapeHtml(group.memo || '')}</textarea>
+            </div>
+
+            <div class="bg-slate-50 dark:bg-slate-800/60 p-3 rounded-2xl border border-slate-200/70 dark:border-slate-700/70">
+              <div class="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                枠内のメンバー (${containedNodes.length})
+              </div>
+              <p class="text-[10px] text-slate-400 mb-2">※ 枠の中にノードをドラッグして入れると自動的に所属し、グループと一緒に移動します。</p>
+              <div class="space-y-1">
+                ${containedNodes.map(n => `
+                  <div class="text-xs px-2 py-1 rounded-lg bg-white dark:bg-slate-800 flex items-center gap-2">
+                    <span>${n.icon || '🧑'}</span>
+                    <span class="truncate font-medium">${escapeHtml(n.name)}</span>
+                  </div>
+                `).join('') || '<div class="text-[11px] text-slate-400 italic">枠内にノードがありません</div>'}
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-200 dark:border-slate-800">
+              <button onclick="deleteGroup('${group.id}')" class="w-full py-2.5 px-3 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-medium flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> グループ枠を削除（中の人物は残ります）
+              </button>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    // =========================================================================
+    // 9. CRUD操作（追加・更新・削除）
+    // =========================================================================
+    function addNode(type = 'person') {
+      const container = document.getElementById('canvasContainer');
+      const rect = container.getBoundingClientRect();
+      const centerX = (-state.viewport.x + rect.width / 2) / state.viewport.scale - 96 + (Math.random() * 30 - 15);
+      const centerY = (-state.viewport.y + rect.height / 2) / state.viewport.scale - 42 + (Math.random() * 30 - 15);
+
+      const newNode = {
+        id: 'node_' + Date.now(),
+        type: type,
+        name: type === 'org' ? '新しい組織' : '新しい登場人物',
+        subtitle: type === 'org' ? '勢力・機関' : '役割・肩書き',
+        icon: type === 'org' ? '🏛️' : '🧑',
+        imageUrl: '',
+        color: type === 'org' ? '#f59e0b' : '#6366f1',
+        x: Math.max(20, Math.round(centerX)),
+        y: Math.max(20, Math.round(centerY)),
+        memo: ''
+      };
+
+      state.nodes.push(newNode);
+      saveToStorage();
+      selectItem('node', newNode.id, true);
+      renderAll();
+      showToast(type === 'org' ? '組織を追加しました' : '登場人物を追加しました');
+    }
+
+    function addGroup() {
+      const container = document.getElementById('canvasContainer');
+      const rect = container.getBoundingClientRect();
+      const centerX = (-state.viewport.x + rect.width / 2) / state.viewport.scale - 160;
+      const centerY = (-state.viewport.y + rect.height / 2) / state.viewport.scale - 130;
+
+      const newGroup = {
+        id: 'grp_' + Date.now(),
+        title: '新しいグループ・勢力',
+        x: Math.max(20, Math.round(centerX)),
+        y: Math.max(20, Math.round(centerY)),
+        width: 320,
+        height: 260,
+        color: '#10b981',
+        memo: ''
+      };
+
+      state.groups.push(newGroup);
+      saveToStorage();
+      selectItem('group', newGroup.id, true);
+      renderAll();
+      showToast('グループ枠を追加しました');
+    }
+
+    function addEdge(sourceId, targetId) {
+      if (sourceId === targetId) return;
+      const newEdge = {
+        id: 'edge_' + Date.now(),
+        source: sourceId,
+        target: targetId,
+        label: '関係',
+        color: '#3b82f6',
+        direction: 'forward',
+        style: 'solid'
+      };
+      state.edges.push(newEdge);
+      saveToStorage();
+      selectItem('edge', newEdge.id, true);
+      renderAll();
+      showToast('関係線を追加しました');
+    }
+
+    function updateNodeProp(id, prop, value) {
+      const node = state.nodes.find(n => n.id === id);
+      if (!node) return;
+      node[prop] = value;
+      saveToStorage();
+      renderNodes();
+      renderEdges();
+      renderSidebarList();
+      if (prop === 'type' || prop === 'icon') {
+        renderPropertyPanel();
+        lucide.createIcons();
+      }
+    }
+
+    function updateEdgeProp(id, prop, value) {
+      const edge = state.edges.find(e => e.id === id);
+      if (!edge) return;
+      edge[prop] = value;
+      saveToStorage();
+      renderEdges();
+    }
+
+    function reverseEdge(id) {
+      const edge = state.edges.find(e => e.id === id);
+      if (!edge) return;
+      const tmp = edge.source;
+      edge.source = edge.target;
+      edge.target = tmp;
+      saveToStorage();
+      renderAll();
+      showToast('矢印の向きを逆転しました');
+    }
+
+    function updateGroupProp(id, prop, value) {
+      const group = state.groups.find(g => g.id === id);
+      if (!group) return;
+      group[prop] = value;
+      saveToStorage();
+      renderGroups();
+      renderSidebarList();
+    }
+
+    function deleteNode(id) {
+      state.nodes = state.nodes.filter(n => n.id !== id);
+      state.edges = state.edges.filter(e => e.source !== id && e.target !== id);
+      if (uiState.selectedId === id) {
+        uiState.selectedType = null;
+        uiState.selectedId = null;
+      }
+      saveToStorage();
+      renderAll();
+      showToast('削除しました');
+    }
+
+    function deleteEdge(id) {
+      state.edges = state.edges.filter(e => e.id !== id);
+      if (uiState.selectedId === id) {
+        uiState.selectedType = null;
+        uiState.selectedId = null;
+      }
+      saveToStorage();
+      renderAll();
+      showToast('関係線を削除しました');
+    }
+
+    function deleteGroup(id) {
+      state.groups = state.groups.filter(g => g.id !== id);
+      if (uiState.selectedId === id) {
+        uiState.selectedType = null;
+        uiState.selectedId = null;
+      }
+      saveToStorage();
+      renderAll();
+      showToast('グループ枠を削除しました');
+    }
+
+    function selectItem(type, id, openPanel = true) {
+      uiState.selectedType = type;
+      uiState.selectedId = id;
+      if (type && id && openPanel && !uiState.zenMode && !uiState.rightPanelOpen) {
+        uiState.rightPanelOpen = true;
+        if (window.innerWidth < 768) uiState.leftSidebarOpen = false;
+        syncPanelVisibility();
+      }
+      renderGroups();
+      renderNodes();
+      renderEdges();
+      renderSidebarList();
+      renderPropertyPanel();
+      lucide.createIcons();
+    }
+
+    function focusAndSelect(type, id) {
+      if (window.innerWidth < 768) {
+        uiState.leftSidebarOpen = false;
+        syncPanelVisibility();
+      }
+      selectItem(type, id, true);
+      let targetX = 0, targetY = 0;
+      if (type === 'node') {
+        const n = state.nodes.find(x => x.id === id);
+        if (n) { targetX = n.x + 96; targetY = n.y + 42; }
+      } else if (type === 'group') {
+        const g = state.groups.find(x => x.id === id);
+        if (g) { targetX = g.x + g.width / 2; targetY = g.y + g.height / 2; }
+      }
+      const container = document.getElementById('canvasContainer');
+      const rect = container.getBoundingClientRect();
+      state.viewport.x = rect.width / 2 - targetX * state.viewport.scale;
+      state.viewport.y = rect.height / 2 - targetY * state.viewport.scale;
+      updateViewportTransform();
+    }
+
+    // =========================================================================
+    // 10. Pointer Events & マルチタッチ操作（1本指ドラッグ/タップ＋2本指ピンチズーム）
+    // =========================================================================
+    function setupCanvasEvents() {
+      const container = document.getElementById('canvasContainer');
+
+      container.addEventListener('pointerdown', (e) => {
+        document.getElementById('presetMenu').classList.add('hidden');
+        document.getElementById('exportMenu').classList.add('hidden');
+
+        uiState.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        // 2本指タッチになったらピンチズーム・2本指パンモードへ切り替え
+        if (uiState.activePointers.size === 2) {
+          uiState.draggingNodeId = null;
+          uiState.draggingGroupId = null;
+          uiState.resizingGroupId = null;
+          uiState.drawingEdgeFromId = null;
+          uiState.isDraggingCanvas = false;
+          document.getElementById('tempEdgeLine').classList.add('hidden');
+
+          const pts = Array.from(uiState.activePointers.values());
+          uiState.isPinching = true;
+          uiState.pinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+          uiState.pinchStartScale = state.viewport.scale;
+          uiState.pinchStartMid = {
+            x: (pts[0].x + pts[1].x) / 2,
+            y: (pts[0].y + pts[1].y) / 2
+          };
+          uiState.pinchStartViewport = { ...state.viewport };
+          return;
+        }
+
+        // 1本指・マウスでの空白キャンバス操作
+        if (uiState.activePointers.size === 1) {
+          uiState.pointerMoved = false;
+          uiState.isDraggingCanvas = true;
+          uiState.dragStartClient = { x: e.clientX, y: e.clientY };
+          uiState.dragStartViewport = { ...state.viewport };
+        }
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (uiState.activePointers.has(e.pointerId)) {
+          uiState.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        }
+
+        // 2本指ピンチズーム＆2本指パン
+        if (uiState.isPinching && uiState.activePointers.size >= 2) {
+          const pts = Array.from(uiState.activePointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+          const mid = {
+            x: (pts[0].x + pts[1].x) / 2,
+            y: (pts[0].y + pts[1].y) / 2
+          };
+
+          const rect = container.getBoundingClientRect();
+          const scaleRatio = dist / uiState.pinchStartDist;
+          const newScale = Math.min(2.2, Math.max(0.25, +(uiState.pinchStartScale * scaleRatio).toFixed(3)));
+
+          const startMidRelX = uiState.pinchStartMid.x - rect.left;
+          const startMidRelY = uiState.pinchStartMid.y - rect.top;
+          const curMidRelX = mid.x - rect.left;
+          const curMidRelY = mid.y - rect.top;
+
+          state.viewport.scale = newScale;
+          state.viewport.x = curMidRelX - (startMidRelX - uiState.pinchStartViewport.x) * (newScale / uiState.pinchStartScale);
+          state.viewport.y = curMidRelY - (startMidRelY - uiState.pinchStartViewport.y) * (newScale / uiState.pinchStartScale);
+
+          updateViewportTransform();
+          return;
+        }
+
+        // 1本指での空白キャンバスパン移動
+        if (uiState.isDraggingCanvas) {
+          const dx = e.clientX - uiState.dragStartClient.x;
+          const dy = e.clientY - uiState.dragStartClient.y;
+          if (Math.hypot(dx, dy) > 5) uiState.pointerMoved = true;
+          state.viewport.x = uiState.dragStartViewport.x + dx;
+          state.viewport.y = uiState.dragStartViewport.y + dy;
+          updateViewportTransform();
+          return;
+        }
+
+        // ノードのドラッグ移動
+        if (uiState.draggingNodeId) {
+          const node = state.nodes.find(n => n.id === uiState.draggingNodeId);
+          if (!node) return;
+          const worldPt = screenToWorld(e.clientX, e.clientY);
+          const nextX = Math.max(0, Math.round(worldPt.x - uiState.dragOffset.x));
+          const nextY = Math.max(0, Math.round(worldPt.y - uiState.dragOffset.y));
+          if (Math.hypot(nextX - node.x, nextY - node.y) > 3) uiState.pointerMoved = true;
+
+          node.x = nextX;
+          node.y = nextY;
+
+          const dom = document.getElementById(`dom-${node.id}`);
+          if (dom) {
+            dom.style.left = `${node.x}px`;
+            dom.style.top = `${node.y}px`;
+          }
+          renderEdges();
+          return;
+        }
+
+        // グループのドラッグ移動（内包ノードも追従）
+        if (uiState.draggingGroupId) {
+          const group = state.groups.find(g => g.id === uiState.draggingGroupId);
+          if (!group) return;
+          const worldPt = screenToWorld(e.clientX, e.clientY);
+          const newX = Math.max(0, Math.round(worldPt.x - uiState.dragOffset.x));
+          const newY = Math.max(0, Math.round(worldPt.y - uiState.dragOffset.y));
+          const deltaX = newX - group.x;
+          const deltaY = newY - group.y;
+          if (Math.hypot(deltaX, deltaY) > 3) uiState.pointerMoved = true;
+
+          group.x = newX;
+          group.y = newY;
+
+          const gDom = document.getElementById(`dom-${group.id}`);
+          if (gDom) {
+            gDom.style.left = `${group.x}px`;
+            gDom.style.top = `${group.y}px`;
+          }
+
+          uiState.groupChildNodeIds.forEach(childId => {
+            const child = state.nodes.find(n => n.id === childId);
+            if (child) {
+              child.x += deltaX;
+              child.y += deltaY;
+              const nDom = document.getElementById(`dom-${child.id}`);
+              if (nDom) {
+                nDom.style.left = `${child.x}px`;
+                nDom.style.top = `${child.y}px`;
+              }
+            }
+          });
+          renderEdges();
+          return;
+        }
+
+        // グループのリサイズ
+        if (uiState.resizingGroupId) {
+          const group = state.groups.find(g => g.id === uiState.resizingGroupId);
+          if (!group) return;
+          uiState.pointerMoved = true;
+          const worldPt = screenToWorld(e.clientX, e.clientY);
+          group.width = Math.max(200, Math.round(worldPt.x - group.x));
+          group.height = Math.max(150, Math.round(worldPt.y - group.y));
+          const gDom = document.getElementById(`dom-${group.id}`);
+          if (gDom) {
+            gDom.style.width = `${group.width}px`;
+            gDom.style.height = `${group.height}px`;
+          }
+          return;
+        }
+
+        // ハンドルからの矢印ドラッグ描画
+        if (uiState.drawingEdgeFromId) {
+          const sourceNode = state.nodes.find(n => n.id === uiState.drawingEdgeFromId);
+          if (!sourceNode) return;
+          const worldPt = screenToWorld(e.clientX, e.clientY);
+          const scx = sourceNode.x + 96;
+          const scy = sourceNode.y + 42;
+          const tempLine = document.getElementById('tempEdgeLine');
+          tempLine.classList.remove('hidden');
+          tempLine.setAttribute('d', `M ${scx} ${scy} L ${worldPt.x} ${worldPt.y}`);
+        }
+      });
+
+      const handlePointerEnd = (e) => {
+        uiState.activePointers.delete(e.pointerId);
+
+        if (uiState.isPinching) {
+          if (uiState.activePointers.size < 2) {
+            uiState.isPinching = false;
+            saveToStorage();
+          }
+          return;
+        }
+
+        // 空白キャンバスをドラッグせずタップしたとき
+        if (uiState.isDraggingCanvas) {
+          uiState.isDraggingCanvas = false;
+          if (!uiState.pointerMoved) {
+            if (uiState.connectMode) toggleConnectMode(false);
+            selectItem(null, null, false);
+            if (window.innerWidth < 768) {
+              uiState.rightPanelOpen = false;
+              uiState.leftSidebarOpen = false;
+              syncPanelVisibility();
+            }
+          } else {
+            saveToStorage();
+          }
+        }
+
+        // ノード操作終了（ドラッグせずタップならモバイルでも編集パネルを開く）
+        if (uiState.draggingNodeId) {
+          const tappedNodeId = uiState.draggingNodeId;
+          uiState.draggingNodeId = null;
+          saveToStorage();
+          if (!uiState.pointerMoved && !uiState.zenMode) {
+            selectItem('node', tappedNodeId, true);
+          } else {
+            renderPropertyPanel();
+            lucide.createIcons();
+          }
+        }
+
+        // グループ操作終了
+        if (uiState.draggingGroupId) {
+          const tappedGroupId = uiState.draggingGroupId;
+          uiState.draggingGroupId = null;
+          uiState.groupChildNodeIds = [];
+          saveToStorage();
+          if (!uiState.pointerMoved && !uiState.zenMode) {
+            selectItem('group', tappedGroupId, true);
+          }
+        }
+
+        // グループリサイズ終了
+        if (uiState.resizingGroupId) {
+          uiState.resizingGroupId = null;
+          saveToStorage();
+          renderPropertyPanel();
+          lucide.createIcons();
+        }
+
+        // ハンドルからの矢印ドラッグ終了
+        if (uiState.drawingEdgeFromId) {
+          const tempLine = document.getElementById('tempEdgeLine');
+          tempLine.classList.add('hidden');
+          const hitEl = document.elementFromPoint(e.clientX, e.clientY)?.closest('.node-card');
+          if (hitEl) {
+            const targetId = hitEl.id.replace('dom-', '');
+            if (targetId && targetId !== uiState.drawingEdgeFromId) {
+              addEdge(uiState.drawingEdgeFromId, targetId);
+            }
+          }
+          uiState.drawingEdgeFromId = null;
+        }
+      };
+
+      window.addEventListener('pointerup', handlePointerEnd);
+      window.addEventListener('pointercancel', handlePointerEnd);
+
+      // PCマウスホイールでのズーム
+      container.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.08 : -0.08;
+        zoomCanvasAtPoint(delta, e.clientX, e.clientY);
+      }, { passive: false });
+    }
+
+    function startDragNode(e, node) {
+      uiState.draggingNodeId = node.id;
+      const worldPt = screenToWorld(e.clientX, e.clientY);
+      uiState.dragOffset = { x: worldPt.x - node.x, y: worldPt.y - node.y };
+    }
+
+    function startDragGroup(e, group) {
+      uiState.draggingGroupId = group.id;
+      const worldPt = screenToWorld(e.clientX, e.clientY);
+      uiState.dragOffset = { x: worldPt.x - group.x, y: worldPt.y - group.y };
+      uiState.groupChildNodeIds = getNodesInsideGroup(group).map(n => n.id);
+    }
+
+    function startResizeGroup(e, group) {
+      uiState.resizingGroupId = group.id;
+    }
+
+    function startDrawingEdge(e, sourceId) {
+      uiState.drawingEdgeFromId = sourceId;
+    }
+
+    function getNodesInsideGroup(group) {
+      return state.nodes.filter(n => {
+        const cx = n.x + 96;
+        const cy = n.y + 42;
+        return cx >= group.x && cx <= group.x + group.width &&
+               cy >= group.y && cy <= group.y + group.height;
+      });
+    }
+
+    function toggleConnectMode(forceState) {
+      uiState.connectMode = typeof forceState === 'boolean' ? forceState : !uiState.connectMode;
+      uiState.connectSourceId = null;
+
+      const btnDesktop = document.getElementById('connectModeBtnDesktop');
+      const btnMobile = document.getElementById('connectModeBtnMobile');
+      const banner = document.getElementById('connectModeBanner');
+      const text = document.getElementById('connectModeText');
+
+      if (uiState.connectMode) {
+        if (btnDesktop) btnDesktop.classList.add('bg-rose-600', 'text-white');
+        if (btnMobile) btnMobile.classList.add('bg-rose-600', 'text-white', 'border-rose-600');
+        banner.classList.remove('hidden');
+        text.textContent = '起点となる人物・組織をタップしてください';
+      } else {
+        if (btnDesktop) btnDesktop.classList.remove('bg-rose-600', 'text-white');
+        if (btnMobile) btnMobile.classList.remove('bg-rose-600', 'text-white', 'border-rose-600');
+        banner.classList.add('hidden');
+      }
+      renderNodes();
+    }
+
+    function startConnectFromNode(sourceId) {
+      if (window.innerWidth < 768) {
+        uiState.rightPanelOpen = false;
+        syncPanelVisibility();
+      }
+      uiState.connectMode = true;
+      uiState.connectSourceId = sourceId;
+      const sourceNode = state.nodes.find(n => n.id === sourceId);
+      const banner = document.getElementById('connectModeBanner');
+      const text = document.getElementById('connectModeText');
+      banner.classList.remove('hidden');
+      text.textContent = `「${sourceNode?.name}」からつなぐ先をタップしてください`;
+      renderNodes();
+    }
+
+    function handleConnectModeNodeClick(nodeId) {
+      if (!uiState.connectSourceId) {
+        uiState.connectSourceId = nodeId;
+        const sourceNode = state.nodes.find(n => n.id === nodeId);
+        document.getElementById('connectModeText').textContent = `「${sourceNode?.name}」からつなぐ先をタップしてください`;
+        renderNodes();
+      } else if (uiState.connectSourceId === nodeId) {
+        showToast('同じノードには矢印を引けません');
+      } else {
+        const src = uiState.connectSourceId;
+        toggleConnectMode(false);
+        addEdge(src, nodeId);
+      }
+    }
+
+    function screenToWorld(clientX, clientY) {
+      const rect = document.getElementById('canvasContainer').getBoundingClientRect();
+      return {
+        x: (clientX - rect.left - state.viewport.x) / state.viewport.scale,
+        y: (clientY - rect.top - state.viewport.y) / state.viewport.scale
+      };
+    }
+
+    function zoomCanvas(delta) {
+      const rect = document.getElementById('canvasContainer').getBoundingClientRect();
+      zoomCanvasAtPoint(delta, rect.left + rect.width / 2, rect.top + rect.height / 2);
+    }
+
+    function zoomCanvasAtPoint(delta, clientX, clientY) {
+      const rect = document.getElementById('canvasContainer').getBoundingClientRect();
+      const mouseX = clientX - rect.left;
+      const mouseY = clientY - rect.top;
+
+      const oldScale = state.viewport.scale;
+      const newScale = Math.min(2.2, Math.max(0.25, +(oldScale + delta).toFixed(2)));
+      if (oldScale === newScale) return;
+
+      state.viewport.x = mouseX - (mouseX - state.viewport.x) * (newScale / oldScale);
+      state.viewport.y = mouseY - (mouseY - state.viewport.y) * (newScale / oldScale);
+      state.viewport.scale = newScale;
+
+      updateViewportTransform();
+      saveToStorage();
+    }
+
+    function fitCanvasToView() {
+      if (state.nodes.length === 0 && state.groups.length === 0) {
+        state.viewport = { x: 40, y: 40, scale: 1 };
+        updateViewportTransform();
+        return;
+      }
+
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      state.nodes.forEach(n => {
+        minX = Math.min(minX, n.x);
+        minY = Math.min(minY, n.y);
+        maxX = Math.max(maxX, n.x + 200);
+        maxY = Math.max(maxY, n.y + 110);
+      });
+      state.groups.forEach(g => {
+        minX = Math.min(minX, g.x);
+        minY = Math.min(minY, g.y);
+        maxX = Math.max(maxX, g.x + g.width);
+        maxY = Math.max(maxY, g.y + g.height);
+      });
+
+      const container = document.getElementById('canvasContainer');
+      const rect = container.getBoundingClientRect();
+      const padding = 40;
+      const contentW = maxX - minX + padding * 2;
+      const contentH = maxY - minY + padding * 2;
+
+      const scale = Math.min(1.1, Math.max(0.3, Math.min(rect.width / contentW, rect.height / contentH)));
+      state.viewport.scale = +scale.toFixed(2);
+      state.viewport.x = (rect.width - (maxX - minX) * state.viewport.scale) / 2 - minX * state.viewport.scale;
+      state.viewport.y = (rect.height - (maxY - minY) * state.viewport.scale) / 2 - minY * state.viewport.scale;
+
+      updateViewportTransform();
+      saveToStorage();
+    }
+
+    // =========================================================================
+    // 11. プリセット・JSON保存/読込・モーダル・UIユーティリティ
+    // =========================================================================
+    function loadPreset(key) {
+      document.getElementById('presetMenu').classList.add('hidden');
+      const preset = PRESETS[key];
+      if (!preset) return;
+
+      openConfirmModal(
+        'サンプルデータの読み込み',
+        `現在の相関図を上書きして「${preset.title}」を読み込みますか？`,
+        () => {
+          state.title = preset.title;
+          state.nodes = JSON.parse(JSON.stringify(preset.nodes));
+          state.edges = JSON.parse(JSON.stringify(preset.edges));
+          state.groups = JSON.parse(JSON.stringify(preset.groups));
+          state.viewport = { ...preset.viewport };
+          uiState.selectedType = null;
+          uiState.selectedId = null;
+          document.getElementById('projectTitleInput').value = state.title;
+          saveToStorage();
+          renderAll();
+          fitCanvasToView();
+          showToast('サンプルデータを読み込みました');
+        }
+      );
+    }
+
+    function confirmClearCanvas() {
+      document.getElementById('presetMenu').classList.add('hidden');
+      openConfirmModal(
+        'キャンバスを白紙にする',
+        '現在の登場人物・組織・関係線をすべて消去して白紙から作成しますか？',
+        () => {
+          state.title = '無題の相関図';
+          state.nodes = [];
+          state.edges = [];
+          state.groups = [];
+          state.viewport = { x: 40, y: 40, scale: 1 };
+          uiState.selectedType = null;
+          uiState.selectedId = null;
+          document.getElementById('projectTitleInput').value = state.title;
+          saveToStorage();
+          renderAll();
+          showToast('キャンバスをクリアしました');
+        }
+      );
+    }
+
+    function exportJSON() {
+      document.getElementById('exportMenu').classList.add('hidden');
+      const dataStr = JSON.stringify(state, null, 2);
+      const blob = new Blob([dataStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(state.title || 'loregraph').replace(/[\\/:*?"<>|]/g, '_')}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('JSONファイルを保存しました');
+    }
+
+    function importJSON(event) {
+      document.getElementById('exportMenu').classList.add('hidden');
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const imported = JSON.parse(e.target.result);
+          if (!Array.isArray(imported.nodes) || !Array.isArray(imported.edges)) {
+            throw new Error('無効なフォーマット');
+          }
+          state = {
+            ...state,
+            title: imported.title || '読み込んだ相関図',
+            nodes: imported.nodes,
+            edges: imported.edges,
+            groups: imported.groups || [],
+            viewport: imported.viewport || { x: 40, y: 40, scale: 1 }
+          };
+          uiState.selectedType = null;
+          uiState.selectedId = null;
+          document.getElementById('projectTitleInput').value = state.title;
+          saveToStorage();
+          renderAll();
+          fitCanvasToView();
+          showToast('相関図データを読み込みました');
+        } catch (err) {
+          showToast('JSONファイルの読み込みに失敗しました');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    function openAffiliateModal() {
+      document.getElementById('affiliateModal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeAffiliateModal() {
+      document.getElementById('affiliateModal').classList.add('hidden');
+    }
+
+    function toggleTheme() {
+      state.darkMode = !state.darkMode;
+      applyTheme();
+      saveToStorage();
+      renderGroups();
+    }
+
+    function applyTheme() {
+      const html = document.documentElement;
+      const container = document.getElementById('canvasContainer');
+      const icon = document.getElementById('themeIcon');
+
+      if (state.darkMode) {
+        html.classList.add('dark');
+        if (state.showGrid) {
+          container.classList.add('canvas-grid-dark');
+          container.classList.remove('canvas-grid-light');
+        }
+        icon.setAttribute('data-lucide', 'sun');
+      } else {
+        html.classList.remove('dark');
+        if (state.showGrid) {
+          container.classList.add('canvas-grid-light');
+          container.classList.remove('canvas-grid-dark');
+        }
+        icon.setAttribute('data-lucide', 'moon');
+      }
+      lucide.createIcons();
+    }
+
+    function toggleGrid() {
+      state.showGrid = !state.showGrid;
+      const container = document.getElementById('canvasContainer');
+      const btn = document.getElementById('gridToggleBtn');
+
+      if (state.showGrid) {
+        container.classList.add(state.darkMode ? 'canvas-grid-dark' : 'canvas-grid-light');
+        btn.classList.add('bg-indigo-50', 'dark:bg-indigo-950/60', 'text-indigo-600', 'dark:text-indigo-400');
+      } else {
+        container.classList.remove('canvas-grid-dark', 'canvas-grid-light');
+        btn.classList.remove('bg-indigo-50', 'dark:bg-indigo-950/60', 'text-indigo-600', 'dark:text-indigo-400');
+      }
+      saveToStorage();
+    }
+
+    function togglePresetMenu() {
+      document.getElementById('exportMenu').classList.add('hidden');
+      document.getElementById('presetMenu').classList.toggle('hidden');
+    }
+
+    function toggleExportMenu() {
+      document.getElementById('presetMenu').classList.add('hidden');
+      document.getElementById('exportMenu').classList.toggle('hidden');
+    }
+
+    function showToast(message) {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      toast.className = 'bg-slate-900 dark:bg-slate-800 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-xl border border-slate-700 flex items-center gap-2 transition-opacity duration-300';
+      toast.innerHTML = `<span class="w-2 h-2 rounded-full bg-indigo-400 shrink-0"></span><span class="truncate">${escapeHtml(message)}</span>`;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0');
+        setTimeout(() => toast.remove(), 300);
+      }, 2800);
+    }
+
+    let confirmCallback = null;
+    function openConfirmModal(title, message, onConfirm) {
+      document.getElementById('confirmModalTitle').textContent = title;
+      document.getElementById('confirmModalMessage').textContent = message;
+      confirmCallback = onConfirm;
+      document.getElementById('confirmModal').classList.remove('hidden');
+    }
+
+    function closeConfirmModal() {
+      document.getElementById('confirmModal').classList.add('hidden');
+      confirmCallback = null;
+    }
+
+    document.getElementById('confirmModalActionBtn').addEventListener('click', () => {
+      if (confirmCallback) confirmCallback();
+      closeConfirmModal();
+    });
+
+    function hexToRgba(hex, alpha) {
+      const cleanHex = hex.replace('#', '');
+      const bigint = parseInt(cleanHex, 16);
+      const r = (bigint >> 16) & 255;
+      const g = (bigint >> 8) & 255;
+      const b = bigint & 255;
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+  </script>
+</body>
+</html>
